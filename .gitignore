@@ -49,3 +49,9 @@ Thumbs.db
 node_modules
 tsconfig.tsbuildinfo
 
+
+# Base de données et fichiers téléversés
+/data/
+
+# Base de test locale
+/.tmp-test/

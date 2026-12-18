@@ -1,8 +1,15 @@
+"use client"
+
+import { useState } from "react"
 import { MobileTopBar } from "@/components/mobile-frame"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
-import { activites, associations } from "@/lib/mock-data"
-import { CalendarDays, Clock, MapPin, Users, Check } from "lucide-react"
+import { EmptyState } from "@/components/shared/empty-state"
+import { useActivites } from "@/lib/client/stores"
+import { useDossiersStore } from "@/lib/dossier-store"
+import { ReserveResidents } from "@/components/shared/reserve-residents"
+import { errorMessage } from "@/lib/client/api"
+import { CalendarDays, Clock, MapPin, Users, Check, Loader2 } from "lucide-react"
 
 const categorieColor: Record<string, string> = {
   Sportif: "bg-primary text-primary-foreground",
@@ -19,50 +26,56 @@ const statutStyles: Record<string, string> = {
   Annonce: "bg-destructive/10 text-destructive",
 }
 
-// Activités visibles par l'étudiant de la Cité Bois d'Ébène
-const activitesVisibles = activites.filter(
-  (a) => a.cite === "Cité Bois d'Ébène" || a.cite === "Toutes les cités"
-)
-
-const associationsCite = associations.filter(
-  (a) => a.cite === "Cité Bois d'Ébène" || a.cite === "Toutes les cités"
-)
-
 export default function EtudiantActivitesPage() {
+  const { activites, associations, loaded, inscrire, desinscrire } = useActivites()
+  const [enCours, setEnCours] = useState<string | null>(null)
+  const [erreur, setErreur] = useState("")
+  const { dossiers, isLoaded } = useDossiersStore()
+
+  const basculer = async (id: string, inscrit: boolean) => {
+    setEnCours(id)
+    setErreur("")
+    try {
+      await (inscrit ? desinscrire(id) : inscrire(id))
+    } catch (e) {
+      setErreur(errorMessage(e))
+    }
+    setEnCours(null)
+  }
+
+  if (isLoaded && !dossiers.some((d) => d.chambre)) return <ReserveResidents titre="Activités" quoi="La vie de la cité" />
+
   return (
     <div className="min-h-dvh bg-background pb-12">
       <MobileTopBar title="Activités & Vie de la cité" />
 
-      <main className="mx-auto flex max-w-md flex-col gap-5 px-4 py-5">
-        {/* Intro */}
+      <main className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-5 lg:px-8 lg:py-8">
         <section className="flex flex-col gap-1">
-          <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">
-            Cité Bois d'Ébène
-          </p>
+          <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">Cités universitaires UY1</p>
           <h2 className="text-xl font-semibold tracking-tight">Événements & Annonces</h2>
         </section>
 
-        {/* Liste des activités */}
-        <ul className="flex flex-col gap-3">
-          {activitesVisibles.map((a) => {
-            const pct = a.capacite > 0 ? Math.round((a.inscrits / a.capacite) * 100) : 0
-            const inscrit = a.id === "ACT-002" // simulation : inscrit à ACT-002
+        {erreur && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive">{erreur}</p>}
 
+        {loaded && activites.length === 0 && (
+          <EmptyState icon={CalendarDays} title="Aucune activité" description="Aucun événement n'est programmé pour le moment." />
+        )}
+
+        <ul className="grid gap-3 md:grid-cols-2">
+          {activites.map((a) => {
+            const pct = a.capacite > 0 ? Math.round((a.inscrits / a.capacite) * 100) : 0
             return (
-              <li
-                key={a.id}
-                className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4"
-              >
+              <li key={a.id} className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
                 <div className="flex flex-wrap items-center gap-2">
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${categorieColor[a.categorie]}`}
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${categorieColor[a.categorie] ?? "bg-secondary"}`}
                   >
                     {a.categorie}
                   </span>
-                  <Badge className={`border-0 text-xs hover:opacity-100 ${statutStyles[a.statut]}`}>
+                  <Badge className={`border-0 text-xs hover:opacity-100 ${statutStyles[a.statut] ?? "bg-secondary"}`}>
                     {a.statut}
                   </Badge>
-                  {inscrit && (
+                  {a.inscrit && (
                     <span className="flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
                       <Check className="h-3 w-3" strokeWidth={2.5} />
                       Inscrit
@@ -84,6 +97,10 @@ export default function EtudiantActivitesPage() {
                     <Clock className="h-3.5 w-3.5" strokeWidth={1.75} />
                     {a.heure}
                   </span>
+                  <span className="flex items-center gap-1">
+                    <MapPin className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    {a.cite}
+                  </span>
                   {a.capacite > 0 && (
                     <span className="flex items-center gap-1">
                       <Users className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -94,14 +111,18 @@ export default function EtudiantActivitesPage() {
 
                 {a.capacite > 0 && <Progress value={pct} className="h-1.5" />}
 
-                {a.statut === "Ouvert" && !inscrit && (
-                  <button className="mt-1 flex w-full items-center justify-center rounded-full bg-primary py-2.5 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90">
-                    S'inscrire
-                  </button>
-                )}
-                {a.statut === "Ouvert" && inscrit && (
-                  <button className="mt-1 flex w-full items-center justify-center rounded-full border border-border bg-card py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent">
-                    Se désinscrire
+                {a.capacite > 0 && (a.statut === "Ouvert" || a.inscrit) && a.statut !== "Passé" && (
+                  <button
+                    onClick={() => basculer(a.id, a.inscrit)}
+                    disabled={enCours === a.id}
+                    className={`mt-1 flex w-full items-center justify-center gap-2 rounded-full py-2.5 text-sm font-medium transition-colors disabled:opacity-60 ${
+                      a.inscrit
+                        ? "border border-border bg-card text-muted-foreground hover:bg-accent"
+                        : "bg-primary text-primary-foreground hover:opacity-90"
+                    }`}
+                  >
+                    {enCours === a.id && <Loader2 className="h-4 w-4 animate-spin" />}
+                    {a.inscrit ? "Se désinscrire" : "S'inscrire"}
                   </button>
                 )}
               </li>
@@ -109,32 +130,28 @@ export default function EtudiantActivitesPage() {
           })}
         </ul>
 
-        {/* Associations */}
-        <section className="flex flex-col gap-3">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-            Associations de ta cité
-          </h2>
-          <ul className="flex flex-col gap-2">
-            {associationsCite.map((a) => (
-              <li
-                key={a.nom}
-                className="flex items-start gap-3 rounded-2xl border border-border bg-card p-4"
-              >
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-sm font-semibold text-secondary-foreground">
-                  {a.nom.slice(0, 2).toUpperCase()}
-                </div>
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-sm font-semibold">{a.nom}</span>
-                  <span className="text-xs text-muted-foreground">{a.description}</span>
-                  <span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-                    <Users className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    {a.membres} membres · Président : {a.president}
-                  </span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
+        {associations.length > 0 && (
+          <section className="flex flex-col gap-3">
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Associations</h2>
+            <ul className="grid gap-2 md:grid-cols-2">
+              {associations.map((a) => (
+                <li key={a.nom} className="flex items-start gap-3 rounded-2xl border border-border bg-card p-4">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-sm font-semibold text-secondary-foreground">
+                    {a.nom.slice(0, 2).toUpperCase()}
+                  </div>
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-sm font-semibold">{a.nom}</span>
+                    <span className="text-xs text-muted-foreground">{a.description}</span>
+                    <span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+                      <Users className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      {a.membres} membres · Président : {a.president}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </main>
     </div>
   )

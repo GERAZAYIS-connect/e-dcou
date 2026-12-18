@@ -1,153 +1,165 @@
-import { Badge } from "@/components/ui/badge"
+"use client"
+
+import { useState } from "react"
 import { Progress } from "@/components/ui/progress"
 import { DcouShell } from "@/components/dcou-shell"
-import {
-  renouvellements,
-  renouvellementStats,
-  renouvellementParCite,
-} from "@/lib/mock-data"
-import { ArrowUpRight, Minus, RefreshCw, AlertTriangle, CheckCircle2, Clock, Send } from "lucide-react"
+import { useRenouvellements } from "@/lib/client/stores"
+import { errorMessage } from "@/lib/client/api"
+import { StatKpiCard } from "@/components/shared/stat-kpi-card"
+import { StatusBadge } from "@/components/shared/status-badge"
+import { AvatarInitials } from "@/components/shared/avatar-initials"
+import { ActionNotification } from "@/components/shared/action-notification"
+import { EmptyState } from "@/components/shared/empty-state"
+import { PrimaryButton } from "@/components/shared/form"
+import { RefreshCw, Send, Check, X, DoorOpen } from "lucide-react"
+import type { RenouvellementItem, RenouvellementStatut } from "@/lib/types"
 
-const statutStyles: Record<string, string> = {
-  Validé: "bg-primary text-primary-foreground",
-  "En attente": "bg-secondary text-secondary-foreground",
-  "Non répondu": "bg-destructive/10 text-destructive",
-  Refusé: "bg-destructive/10 text-destructive",
-  Libéré: "bg-secondary text-secondary-foreground",
-}
-
-const statutIcon: Record<string, React.ElementType> = {
-  Validé: CheckCircle2,
-  "En attente": Clock,
-  "Non répondu": AlertTriangle,
-  Refusé: AlertTriangle,
-}
+const filtres = ["Tous", "Non répondu", "En attente", "Validé", "Refusé", "Libéré"]
 
 export default function RenouvellementPage() {
-  const totalResidents = 1248
-  const totalValides = renouvellementStats[0].valeur
-  const pctGlobal = Math.round((totalValides / totalResidents) * 100)
+  const { items, periode, dateLimite, decider, relancer } = useRenouvellements()
+  const [filtre, setFiltre] = useState("Tous")
+  const [retour, setRetour] = useState<{ type: "success" | "error"; message: string } | null>(null)
+
+  const compte = (s: RenouvellementStatut) => items.filter((r) => r.statut === s).length
+  const total = items.length
+  const pctGlobal = total ? Math.round((compte("Validé") / total) * 100) : 0
+  const visibles = items.filter((r) => filtre === "Tous" || r.statut === filtre)
+
+  const parCite = [...new Set(items.map((r) => r.cite))].map((cite) => {
+    const de = items.filter((r) => r.cite === cite)
+    return { cite, valide: de.filter((r) => r.statut === "Validé").length, total: de.length }
+  })
+
+  const agir = async (action: () => Promise<unknown>, succes: string) => {
+    try {
+      await action()
+      setRetour({ type: "success", message: succes })
+    } catch (e) {
+      setRetour({ type: "error", message: errorMessage(e) })
+    }
+  }
+
+  const actions = (r: RenouvellementItem) => (
+    <div className="flex items-center gap-1">
+      {(r.statut === "En attente" || r.statut === "Refusé") && (
+        <button
+          onClick={() => agir(() => decider(r.numero, "Validé"), `Renouvellement de ${r.nom} validé.`)}
+          aria-label={`Valider le renouvellement de ${r.nom}`}
+          title="Valider"
+          className="flex h-8 w-8 items-center justify-center rounded-full text-primary transition-colors hover:bg-primary/10"
+        >
+          <Check className="h-4 w-4" strokeWidth={2} />
+        </button>
+      )}
+      {(r.statut === "En attente" || r.statut === "Non répondu") && (
+        <button
+          onClick={() => agir(() => decider(r.numero, "Refusé"), `Renouvellement de ${r.nom} refusé.`)}
+          aria-label={`Refuser le renouvellement de ${r.nom}`}
+          title="Refuser"
+          className="flex h-8 w-8 items-center justify-center rounded-full text-destructive transition-colors hover:bg-destructive/10"
+        >
+          <X className="h-4 w-4" strokeWidth={2} />
+        </button>
+      )}
+      {(r.statut === "Refusé" || r.statut === "Non répondu") && (
+        <button
+          onClick={() => {
+            if (window.confirm(`Libérer la chambre ${r.chambre} occupée par ${r.nom} ? L'attribution sera retirée.`))
+              void agir(() => decider(r.numero, "Libéré"), `Chambre ${r.chambre} libérée.`)
+          }}
+          aria-label={`Libérer la chambre de ${r.nom}`}
+          title="Libérer la chambre"
+          className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent"
+        >
+          <DoorOpen className="h-4 w-4" strokeWidth={1.75} />
+        </button>
+      )}
+    </div>
+  )
 
   return (
-    <DcouShell title="Renouvellements" subtitle="Campagne de renouvellement 2025–2026 · Échéance 30 oct. 2025">
-      {/* KPIs */}
+    <DcouShell title="Renouvellements" subtitle={`Campagne de renouvellement ${periode} · Échéance ${dateLimite}`}>
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
-        {renouvellementStats.map((s) => (
-          <div key={s.label} className="rounded-3xl border border-border bg-card p-4 lg:p-5">
-            <p className="text-xs leading-snug text-muted-foreground">{s.label}</p>
-            <p className="mt-2 text-2xl font-semibold tracking-tight lg:text-3xl">
-              {s.valeur.toLocaleString("fr-FR")}
-              <span className="ml-1 text-sm font-normal text-muted-foreground">/ {s.total.toLocaleString("fr-FR")}</span>
-            </p>
-            <div className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-              {s.tendance === "up" ? (
-                <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={2} />
-              ) : (
-                <Minus className="h-3.5 w-3.5" strokeWidth={2} />
-              )}
-              <span>{s.pourcentage}%</span>
-            </div>
-          </div>
+        {(["Validé", "En attente", "Non répondu", "Refusé"] as const).map((s) => (
+          <StatKpiCard
+            key={s}
+            label={s === "En attente" ? "À valider" : `${s}s`}
+            valeur={compte(s)}
+            unite={`/ ${total}`}
+            evolution={total ? `${Math.round((compte(s) / total) * 100)}%` : undefined}
+            onClick={() => setFiltre(s)}
+          />
         ))}
       </section>
 
+      {retour && <ActionNotification type={retour.type} message={retour.message} onDismiss={() => setRetour(null)} />}
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Liste des renouvellements */}
         <section className="flex flex-col gap-3 lg:col-span-2">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-              Résidents — Statut de renouvellement
-            </h3>
-            <button className="flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90">
-              <Send className="h-4 w-4" strokeWidth={1.75} />
-              <span className="hidden sm:inline">Relancer les non-répondus</span>
-            </button>
-          </div>
-
-          {/* Tableau — desktop */}
-          <div className="hidden overflow-hidden rounded-3xl border border-border bg-card lg:block">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border text-left text-xs uppercase tracking-wider text-muted-foreground">
-                  <th className="px-5 py-3 font-medium">Résident</th>
-                  <th className="px-5 py-3 font-medium">Chambre</th>
-                  <th className="px-5 py-3 font-medium">Situation</th>
-                  <th className="px-5 py-3 font-medium">Statut</th>
-                  <th className="px-5 py-3 font-medium">Réponse</th>
-                </tr>
-              </thead>
-              <tbody>
-                {renouvellements.map((r) => (
-                  <tr
-                    key={r.numero}
-                    className="border-b border-border last:border-0 transition-colors hover:bg-accent"
-                  >
-                    <td className="px-5 py-3">
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-secondary-foreground">
-                          {r.initiales}
-                        </div>
-                        <div className="flex flex-col">
-                          <span className="font-medium">{r.nom}</span>
-                          <span className="text-xs text-muted-foreground">{r.matricule}</span>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-5 py-3 text-muted-foreground">
-                      {r.chambre} · {r.cite}
-                    </td>
-                    <td className="px-5 py-3">
-                      <div className="flex flex-col gap-0.5 text-xs">
-                        <span className={r.detteLoyer ? "text-destructive" : "text-muted-foreground"}>
-                          {r.detteLoyer ? "⚠ Dette loyer" : "✓ À jour"}
-                        </span>
-                        <span className={r.reinscrit ? "text-muted-foreground" : "text-destructive"}>
-                          {r.reinscrit ? "✓ Réinscrit UY1" : "⚠ Non réinscrit"}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="px-5 py-3">
-                      <Badge className={`border-0 text-xs hover:opacity-100 ${statutStyles[r.statut]}`}>
-                        {r.statut}
-                      </Badge>
-                    </td>
-                    <td className="px-5 py-3 text-xs text-muted-foreground">{r.dateReponse}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Cartes — mobile */}
-          <ul className="flex flex-col gap-2 lg:hidden">
-            {renouvellements.map((r) => {
-              const Icon = statutIcon[r.statut] ?? RefreshCw
-              return (
-                <li
-                  key={r.numero}
-                  className="flex items-center gap-3 rounded-2xl border border-border bg-card p-3"
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-1">
+              {filtres.map((f) => (
+                <button
+                  key={f}
+                  onClick={() => setFiltre(f)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                    filtre === f ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground hover:bg-accent"
+                  }`}
                 >
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-secondary-foreground">
-                    {r.initiales}
-                  </div>
-                  <div className="flex flex-1 flex-col">
-                    <span className="text-sm font-medium leading-tight">{r.nom}</span>
+                  {f}
+                </button>
+              ))}
+            </div>
+            <PrimaryButton
+              disabled={compte("Non répondu") === 0}
+              onClick={async () => {
+                try {
+                  const { relances } = await relancer()
+                  setRetour({ type: "success", message: `${relances} résident(s) relancé(s).` })
+                } catch (e) {
+                  setRetour({ type: "error", message: errorMessage(e) })
+                }
+              }}
+            >
+              <Send className="h-4 w-4" strokeWidth={1.75} />
+              Relancer les non-répondus ({compte("Non répondu")})
+            </PrimaryButton>
+          </div>
+
+          {visibles.length === 0 ? (
+            <EmptyState icon={RefreshCw} title="Aucun résident" description="Aucun renouvellement dans cette catégorie." />
+          ) : (
+            <ul className="flex flex-col gap-2">
+              {visibles.map((r) => (
+                <li key={r.numero} className="flex items-center gap-3 rounded-2xl border border-border bg-card p-3 lg:p-4">
+                  <AvatarInitials initials={r.initiales} photoId={r.photoId} name={r.nom} size="md" />
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-sm font-medium leading-tight">{r.nom}</span>
                     <span className="text-xs text-muted-foreground">
-                      {r.chambre} · {r.cite}
+                      {r.matricule} · {r.chambre} · {r.cite}
+                    </span>
+                    <span className="mt-0.5 text-[11px] text-muted-foreground">
+                      <span className={r.detteLoyer ? "text-destructive" : ""}>
+                        {r.detteLoyer ? "Dette de loyer" : "Loyer à jour"}
+                      </span>
+                      {" · "}
+                      <span className={r.reinscrit ? "" : "text-destructive"}>
+                        {r.reinscrit ? "Réinscrit" : "Réinscription non confirmée"}
+                      </span>
+                      {r.dateReponse !== "—" && ` · réponse du ${r.dateReponse}`}
+                      {r.relances > 0 && ` · ${r.relances} relance(s)`}
                     </span>
                   </div>
-                  <Badge className={`shrink-0 border-0 text-xs hover:opacity-100 ${statutStyles[r.statut]}`}>
-                    {r.statut}
-                  </Badge>
+                  <StatusBadge status={r.statut} size="sm" />
+                  {actions(r)}
                 </li>
-              )
-            })}
-          </ul>
+              ))}
+            </ul>
+          )}
         </section>
 
-        {/* Colonne latérale */}
         <div className="flex flex-col gap-4">
-          {/* Progression globale */}
           <section className="rounded-3xl border border-border bg-card p-5">
             <h3 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
               <RefreshCw className="h-4 w-4" strokeWidth={1.75} />
@@ -160,18 +172,15 @@ export default function RenouvellementPage() {
               </div>
               <Progress value={pctGlobal} className="h-2" />
               <p className="text-xs text-muted-foreground">
-                {totalValides.toLocaleString("fr-FR")} / {totalResidents.toLocaleString("fr-FR")} résidents
+                {compte("Validé")} / {total} résidents
               </p>
             </div>
           </section>
 
-          {/* Par cité */}
           <section className="rounded-3xl border border-border bg-card p-5">
-            <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-              Avancement par cité
-            </h3>
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Avancement par cité</h3>
             <div className="mt-4 flex flex-col gap-4">
-              {renouvellementParCite.map((c) => {
+              {parCite.map((c) => {
                 const pct = Math.round((c.valide / c.total) * 100)
                 return (
                   <div key={c.cite} className="flex flex-col gap-1.5">
@@ -181,7 +190,7 @@ export default function RenouvellementPage() {
                     </div>
                     <Progress value={pct} className="h-2" />
                     <p className="text-xs text-muted-foreground">
-                      {c.valide}/{c.total} · Limite : {c.dateLimit}
+                      {c.valide}/{c.total} validés
                     </p>
                   </div>
                 )

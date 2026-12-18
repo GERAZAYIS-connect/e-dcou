@@ -1,119 +1,152 @@
+"use client"
+
+import { useState } from "react"
 import Link from "next/link"
-import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { DcouShell } from "@/components/dcou-shell"
-import { kpis, dossiersRecents, occupationCites } from "@/lib/mock-data"
-import { ArrowUpRight, Search, SlidersHorizontal, ChevronRight, Minus } from "lucide-react"
+import { useCampagne, useChambres, useDashboard, useSession } from "@/lib/client/stores"
+import { ChevronRight, FolderOpen, Clock, CreditCard, Building2, Sparkles, Wrench, Scale, Hourglass, RefreshCw } from "lucide-react"
+import { StatKpiCard } from "@/components/shared/stat-kpi-card"
+import { StatusBadge } from "@/components/shared/status-badge"
+import { AvatarInitials } from "@/components/shared/avatar-initials"
+import { EmptyState } from "@/components/shared/empty-state"
+import { CampusCanvas3D, type BuildingData } from "@/components/three/campus-canvas"
+import { INSTRUCTION } from "@/lib/types"
 
-const statutStyles: Record<string, string> = {
-  Attribué: "bg-primary text-primary-foreground",
-  Retenu: "bg-secondary text-secondary-foreground",
-  "En examen": "bg-secondary text-secondary-foreground",
-  Soumis: "bg-secondary text-secondary-foreground",
-  Refusé: "bg-destructive/10 text-destructive",
-}
+const kpiIcons = [FolderOpen, Clock, CreditCard, Building2]
+const alerteIcons = { tickets: Wrench, recours: Scale, paiements: Hourglass, renouvellements: RefreshCw }
 
 export default function DcouPage() {
+  const data = useDashboard()
+  const { user } = useSession()
+  const [selectedBuilding, setSelectedBuilding] = useState<BuildingData | null>(null)
+  // La maquette du campus entier sert à ceux qui gèrent tout le parc.
+  const parcEntier = !!user && INSTRUCTION.includes(user.role)
+  const { batiments } = useChambres(parcEntier)
+  const maquette = useCampagne()?.maquette3d
+
   return (
-    <DcouShell title="Tableau de bord DCOU" subtitle="Rentrée 2025 · Suivi des cités universitaires">
+    <DcouShell title={data?.titre ?? "Tableau de bord"} subtitle={data?.sousTitre}>
       {/* KPIs */}
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
-        {kpis.map((kpi) => (
-          <div key={kpi.label} className="rounded-3xl border border-border bg-card p-4 lg:p-5">
-            <p className="text-xs leading-snug text-muted-foreground">{kpi.label}</p>
-            <p className="mt-2 text-2xl font-semibold tracking-tight lg:text-3xl">{kpi.valeur}</p>
-            <div className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-              {kpi.tendance === "up" ? (
-                <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={2} />
-              ) : (
-                <Minus className="h-3.5 w-3.5" strokeWidth={2} />
-              )}
-              <span>{kpi.evolution}</span>
-            </div>
-          </div>
-        ))}
+        {(data?.kpis ?? Array.from({ length: 4 }, () => ({ label: "…", valeur: "—", evolution: "", tendance: "neutral" as const }))).map(
+          (kpi, index) => (
+            <StatKpiCard
+              key={index}
+              label={kpi.label}
+              valeur={kpi.valeur}
+              evolution={kpi.evolution}
+              tendance={kpi.tendance}
+              icon={kpiIcons[index % kpiIcons.length]}
+            />
+          ),
+        )}
       </section>
 
-      {/* Grille 2 colonnes sur desktop */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Dossiers récents */}
-        <section className="flex flex-col gap-3 lg:col-span-2">
+      {/* À traiter */}
+      {data && data.alertes.length > 0 && (
+        <section className="flex flex-wrap gap-2">
+          {data.alertes.map((a) => {
+            const Icon = alerteIcons[a.cle]
+            return (
+              <Link
+                key={a.label}
+                href={a.href}
+                className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium transition-colors hover:bg-accent"
+              >
+                <Icon className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
+                {a.label}
+                <span className="rounded-full bg-primary px-2 py-0.5 text-xs text-primary-foreground">{a.valeur}</span>
+              </Link>
+            )
+          })}
+        </section>
+      )}
+
+      {/* Modèle 3D du campus */}
+      {parcEntier && maquette && (
+        <section className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-              Dossiers récents
-            </h3>
-            <button
-              aria-label="Filtrer"
-              className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-accent"
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-foreground" />
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+                Vue d&apos;ensemble 3D du Parc Immobilier
+              </h2>
+            </div>
+            <Link
+              href="/dcou/chambres"
+              className="rounded-full bg-secondary px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground"
             >
-              <SlidersHorizontal className="h-4 w-4" strokeWidth={1.75} />
-            </button>
+              Registre des chambres →
+            </Link>
           </div>
 
-          {/* Recherche — mobile */}
-          <div className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2.5 lg:hidden">
-            <Search className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
-            <input
-              type="text"
-              placeholder="Nom, matricule ou n° de dossier"
-              className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-            />
-          </div>
-
-          <ul className="flex flex-col gap-2">
-            {dossiersRecents.map((d) => (
-              <li key={d.numero}>
-                <button className="flex w-full items-center gap-3 rounded-2xl border border-border bg-card p-3 text-left transition-colors hover:bg-accent lg:p-4">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-secondary-foreground">
-                    {d.initiales}
-                  </div>
-                  <div className="flex flex-1 flex-col">
-                    <span className="text-sm font-medium leading-tight">{d.nom}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {d.numero} · {d.cite}
-                    </span>
-                  </div>
-                  <Badge className={`shrink-0 border-0 text-xs hover:opacity-100 ${statutStyles[d.statut]}`}>
-                    {d.statut}
-                  </Badge>
-                  <ChevronRight className="hidden h-4 w-4 text-muted-foreground lg:block" strokeWidth={1.75} />
-                </button>
-              </li>
-            ))}
-          </ul>
-
-          <Link
-            href="/dcou/dossiers"
-            className="flex w-full items-center justify-between rounded-2xl bg-secondary px-4 py-3 text-sm font-medium transition-colors hover:bg-accent"
-          >
-            Voir tous les dossiers
-            <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
-          </Link>
+          <CampusCanvas3D registre={batiments} selectedCode={selectedBuilding?.code} onSelectBuilding={(b) => setSelectedBuilding(b)} />
         </section>
+      )}
 
-        {/* Occupation par cité */}
-        <section className="rounded-3xl border border-border bg-card p-5 lg:h-fit">
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-            Taux d&apos;occupation
-          </h3>
-          <div className="mt-4 flex flex-col gap-4">
-            {occupationCites.map((c) => {
-              const pct = Math.round((c.occupe / c.total) * 100)
-              return (
-                <div key={c.cite} className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="font-medium">{c.cite}</span>
-                    <span className="text-muted-foreground">
-                      {c.occupe}/{c.total} · {pct}%
-                    </span>
+      {data && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          {/* Éléments récents à traiter par ce rôle */}
+          <section className="flex flex-col gap-3 lg:col-span-2">
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">{data.recents.titre}</h3>
+
+            {data.recents.items.length === 0 ? (
+              <EmptyState title="Rien à signaler" description="Aucun élément récent pour le moment." />
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {data.recents.items.map((d) => (
+                  <li key={d.id}>
+                    <Link
+                      href={d.href}
+                      className="flex w-full items-center gap-3 rounded-2xl border border-border bg-card p-3 text-left transition-colors hover:bg-accent lg:p-4"
+                    >
+                      <AvatarInitials initials={d.initiales} photoId={d.photoId} name={d.nom} size="md" />
+                      <div className="flex min-w-0 flex-1 flex-col">
+                        <span className="truncate text-sm font-medium leading-tight">{d.nom}</span>
+                        <span className="truncate text-xs text-muted-foreground">{d.detail}</span>
+                      </div>
+                      <StatusBadge status={d.statut} size="sm" />
+                      <ChevronRight className="hidden h-4 w-4 text-muted-foreground lg:block" strokeWidth={1.75} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {data.recents.lien && (
+              <Link
+                href={data.recents.lien.href}
+                className="flex w-full items-center justify-between rounded-2xl bg-secondary px-4 py-3 text-sm font-medium transition-colors hover:bg-accent"
+              >
+                {data.recents.lien.label}
+                <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
+              </Link>
+            )}
+          </section>
+
+          {/* Répartition (occupation, recouvrement…) */}
+          <section className="rounded-3xl border border-border bg-card p-5 lg:h-fit">
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">{data.repartition.titre}</h3>
+            <div className="mt-4 flex flex-col gap-4">
+              {data.repartition.lignes.map((l) => {
+                const pct = l.total > 0 ? Math.round((l.valeur / l.total) * 100) : 0
+                return (
+                  <div key={l.label} className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2 text-sm">
+                      <span className="font-medium">{l.label}</span>
+                      <span className="text-right text-xs text-muted-foreground">
+                        {l.valeur.toLocaleString("fr-FR")} / {l.total.toLocaleString("fr-FR")} {data.repartition.unite} · {pct}%
+                      </span>
+                    </div>
+                    <Progress value={pct} className="h-2" />
                   </div>
-                  <Progress value={pct} className="h-2" />
-                </div>
-              )
-            })}
-          </div>
-        </section>
-      </div>
+                )
+              })}
+            </div>
+          </section>
+        </div>
+      )}
     </DcouShell>
   )
 }

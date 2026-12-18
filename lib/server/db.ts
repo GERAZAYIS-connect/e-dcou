@@ -1,0 +1,318 @@
+import fs from "node:fs"
+import path from "node:path"
+import type { DatabaseSync, SQLInputValue } from "node:sqlite"
+import { creerConcierges, creerMembresCommission, initialiserProduction, seed } from "./seed"
+import { ETABLISSEMENTS_UY1 } from "../types"
+
+// `node:sqlite` est intégré à Node ≥ 22.5 : aucune dépendance native à compiler.
+// On passe par getBuiltinModule pour que le bundler ne tente pas de le résoudre.
+const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite")
+
+export const DATA_DIR = process.env.DCOU_DATA_DIR ?? path.join(process.cwd(), "data")
+export const UPLOAD_DIR = path.join(DATA_DIR, "uploads")
+
+const schema = `
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  role TEXT NOT NULL,
+  nom TEXT NOT NULL,
+  prenom TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  matricule TEXT UNIQUE COLLATE NOCASE,
+  telephone TEXT,
+  faculte TEXT,
+  niveau TEXT,
+  batiment TEXT,
+  password_hash TEXT NOT NULL,
+  actif INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS cites (nom TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS batiments (
+  code TEXT PRIMARY KEY,
+  nom TEXT NOT NULL,
+  cite TEXT NOT NULL,
+  niveaux INTEGER NOT NULL,
+  type TEXT NOT NULL,
+  concierge TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chambres (
+  numero TEXT PRIMARY KEY,
+  batiment TEXT NOT NULL REFERENCES batiments(code),
+  bloc TEXT NOT NULL,
+  capacite INTEGER NOT NULL,
+  maintenance INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS dossiers (
+  numero TEXT PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id),
+  nom TEXT NOT NULL,
+  prenom TEXT NOT NULL DEFAULT '',
+  matricule TEXT NOT NULL,
+  cite TEXT NOT NULL,
+  type_chambre TEXT NOT NULL,
+  statut TEXT NOT NULL DEFAULT 'Soumis',
+  commission_statut TEXT,
+  score INTEGER NOT NULL DEFAULT 0,
+  telephone TEXT, email TEXT, date_naissance TEXT, lieu_naissance TEXT,
+  faculte TEXT, niveau TEXT, annee TEXT, adresse TEXT,
+  boursier INTEGER NOT NULL DEFAULT 0,
+  handicap INTEGER NOT NULL DEFAULT 0,
+  type_etudiant TEXT,
+  distance_km INTEGER NOT NULL DEFAULT 0,
+  ville TEXT NOT NULL DEFAULT '',
+  chambre TEXT REFERENCES chambres(numero),
+  total INTEGER NOT NULL,
+  fiche TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS dossiers_user ON dossiers(user_id);
+CREATE INDEX IF NOT EXISTS dossiers_chambre ON dossiers(chambre);
+CREATE TABLE IF NOT EXISTS pieces (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  dossier TEXT NOT NULL REFERENCES dossiers(numero) ON DELETE CASCADE,
+  nom TEXT NOT NULL,
+  statut TEXT NOT NULL DEFAULT 'En attente',
+  fichier TEXT,
+  file_id TEXT
+);
+CREATE TABLE IF NOT EXISTS dossier_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  dossier TEXT NOT NULL REFERENCES dossiers(numero) ON DELETE CASCADE,
+  action TEXT NOT NULL,
+  detail TEXT,
+  type TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS recours (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  dossier TEXT NOT NULL UNIQUE REFERENCES dossiers(numero) ON DELETE CASCADE,
+  motif TEXT NOT NULL,
+  statut TEXT NOT NULL DEFAULT 'Déposé',
+  reponse TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS paiements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ref TEXT NOT NULL UNIQUE,
+  dossier TEXT NOT NULL REFERENCES dossiers(numero),
+  moyen TEXT NOT NULL,
+  telephone TEXT,
+  montant INTEGER NOT NULL,
+  statut TEXT NOT NULL,
+  motif TEXT NOT NULL,
+  recu TEXT NOT NULL UNIQUE,
+  code TEXT NOT NULL UNIQUE,
+  provider_ref TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS commission_sessions (
+  id TEXT PRIMARY KEY, titre TEXT NOT NULL, date TEXT NOT NULL, heure TEXT NOT NULL, statut TEXT NOT NULL,
+  dossiers_prevus INTEGER NOT NULL DEFAULT 0, dossiers_traites INTEGER NOT NULL DEFAULT 0,
+  retenus INTEGER NOT NULL DEFAULT 0, refuses INTEGER NOT NULL DEFAULT 0, presents INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS commission_membres (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, nom TEXT NOT NULL, role TEXT NOT NULL, initiales TEXT NOT NULL,
+  presence TEXT NOT NULL DEFAULT 'Absent', signature TEXT,
+  user_id INTEGER REFERENCES users(id)
+);
+CREATE TABLE IF NOT EXISTS commission_criteres (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, cle TEXT NOT NULL, critere TEXT NOT NULL, poids INTEGER NOT NULL,
+  actif INTEGER NOT NULL DEFAULT 1, description TEXT
+);
+CREATE TABLE IF NOT EXISTS votes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  dossier TEXT NOT NULL REFERENCES dossiers(numero) ON DELETE CASCADE,
+  session TEXT NOT NULL,
+  membre TEXT NOT NULL, membre_role TEXT NOT NULL,
+  decision TEXT NOT NULL, note INTEGER NOT NULL, commentaire TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (dossier, membre)
+);
+CREATE TABLE IF NOT EXISTS renouvellements (
+  numero TEXT PRIMARY KEY,
+  dossier TEXT NOT NULL UNIQUE REFERENCES dossiers(numero) ON DELETE CASCADE,
+  statut TEXT NOT NULL DEFAULT 'Non répondu',
+  reinscrit INTEGER NOT NULL DEFAULT 0,
+  chambre_inchangee INTEGER,
+  relances INTEGER NOT NULL DEFAULT 0,
+  date_reponse TEXT
+);
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, canal TEXT NOT NULL, sujet TEXT NOT NULL, message TEXT,
+  destinataires TEXT NOT NULL, taux_lecture INTEGER, auteur TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS inbox (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  notification_id INTEGER,
+  titre TEXT NOT NULL, message TEXT NOT NULL, type TEXT NOT NULL,
+  lu INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS notif_triggers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, cle TEXT NOT NULL UNIQUE, evenement TEXT NOT NULL, canal TEXT NOT NULL,
+  actif INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS activites (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, titre TEXT NOT NULL, categorie TEXT NOT NULL, cite TEXT NOT NULL,
+  date TEXT NOT NULL, heure TEXT NOT NULL, capacite INTEGER NOT NULL DEFAULT 0,
+  inscrits_initiaux INTEGER NOT NULL DEFAULT 0, description TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS inscriptions (
+  activite INTEGER NOT NULL REFERENCES activites(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (activite, user_id)
+);
+CREATE TABLE IF NOT EXISTS associations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, nom TEXT NOT NULL, cite TEXT NOT NULL, membres INTEGER NOT NULL,
+  president TEXT NOT NULL, actif INTEGER NOT NULL DEFAULT 1, description TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS infrastructures (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, nom TEXT NOT NULL, type TEXT NOT NULL, cite TEXT NOT NULL, etat TEXT NOT NULL,
+  capacite TEXT NOT NULL, derniere_intervention TEXT NOT NULL, description TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tickets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, titre TEXT NOT NULL, cite TEXT NOT NULL, infra TEXT,
+  signale_par TEXT NOT NULL, user_id INTEGER REFERENCES users(id),
+  statut TEXT NOT NULL DEFAULT 'Signalé', priorite TEXT NOT NULL DEFAULT 'Normale',
+  assigne_a TEXT NOT NULL DEFAULT '—', description TEXT NOT NULL, photo_id TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS maintenances (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, titre TEXT NOT NULL, cite TEXT NOT NULL, date TEXT NOT NULL,
+  duree TEXT NOT NULL, technicien TEXT NOT NULL, statut TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS archives (
+  id TEXT PRIMARY KEY, nom TEXT NOT NULL, categorie TEXT NOT NULL, date TEXT NOT NULL, taille TEXT NOT NULL,
+  format TEXT NOT NULL, auteur TEXT NOT NULL, annee TEXT NOT NULL, file_id TEXT
+);
+CREATE TABLE IF NOT EXISTS files (
+  id TEXT PRIMARY KEY, nom TEXT NOT NULL, mime TEXT NOT NULL, taille INTEGER NOT NULL, chemin TEXT NOT NULL,
+  owner_id INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, acteur TEXT NOT NULL, action TEXT NOT NULL,
+  detail TEXT NOT NULL, session TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+`
+
+type Row = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+
+/** Enveloppe minimale autour de DatabaseSync : requêtes paramétrées et transactions. */
+export class Db {
+  constructor(private raw: DatabaseSync) {}
+
+  all<T = Row>(sql: string, ...params: SQLInputValue[]): T[] {
+    return this.raw.prepare(sql).all(...params) as T[]
+  }
+  get<T = Row>(sql: string, ...params: SQLInputValue[]): T | undefined {
+    return this.raw.prepare(sql).get(...params) as T | undefined
+  }
+  run(sql: string, ...params: SQLInputValue[]) {
+    return this.raw.prepare(sql).run(...params)
+  }
+  exec(sql: string) {
+    this.raw.exec(sql)
+  }
+  /** Tout ou rien : la base est restaurée si `fn` lève une exception. */
+  tx<T>(fn: () => T): T {
+    this.raw.exec("BEGIN IMMEDIATE")
+    try {
+      const out = fn()
+      this.raw.exec("COMMIT")
+      return out
+    } catch (e) {
+      this.raw.exec("ROLLBACK")
+      throw e
+    }
+  }
+}
+
+// Une seule connexion par processus, y compris à travers les rechargements à chaud du mode dev.
+const g = globalThis as unknown as { __dcouDb?: Db; __dcouSchema?: number }
+const SCHEMA_VERSION = 6
+
+/** Met à niveau une base créée par une version antérieure ; les données existantes sont conservées. */
+function migrate(d: Db) {
+  // v2 : un compte concierge par bâtiment.
+  if (!d.all<{ name: string }>("PRAGMA table_info(users)").some((c) => c.name === "batiment"))
+    d.exec("ALTER TABLE users ADD COLUMN batiment TEXT")
+  if (!d.get("SELECT 1 FROM users WHERE role = 'CONCIERGE' LIMIT 1")) d.tx(() => creerConcierges(d))
+
+  // v3 : rubriques de la fiche de logement officielle, et loyer réel de la chambre individuelle (60 000 F, caution comprise).
+  if (!d.all<{ name: string }>("PRAGMA table_info(dossiers)").some((c) => c.name === "fiche"))
+    d.exec("ALTER TABLE dossiers ADD COLUMN fiche TEXT")
+  const tarifs = d.get<{ value: string }>("SELECT value FROM settings WHERE key = 'tarifs'")
+  if (tarifs && JSON.parse(tarifs.value).Individuelle === 80000)
+    d.tx(() => {
+      d.run("UPDATE settings SET value = ? WHERE key = 'tarifs'", JSON.stringify({ ...JSON.parse(tarifs.value), Individuelle: 60000 }))
+      // Les dossiers dont les versements dépassent déjà le nouveau montant gardent l'ancien total.
+      d.run(
+        `UPDATE dossiers SET total = 60000 WHERE type_chambre = 'Individuelle' AND total = 80000
+           AND (SELECT COALESCE(SUM(montant), 0) FROM paiements p WHERE p.dossier = dossiers.numero AND p.statut <> 'Échoué') <= 60000`,
+      )
+    })
+
+  // Table créée ici aussi : un serveur de dev déjà lancé n'a pas rejoué le schéma.
+  d.exec("CREATE TABLE IF NOT EXISTS cites (nom TEXT PRIMARY KEY)")
+  // v4 : établissements de Yaoundé I configurables, et vrais noms des cités (remplacent ceux du jeu de démonstration).
+  d.tx(() => {
+    d.run("INSERT OR IGNORE INTO settings (key, value) VALUES ('etablissements', ?)", JSON.stringify(ETABLISSEMENTS_UY1))
+    const renoms: [string, string][] = [
+      ["Cité Bois d'Ébène", "Ancienne Cité Universitaire"],
+      ["Cité des Palmiers", "Nouvelle Cité Universitaire"],
+    ]
+    for (const [ancien, nouveau] of renoms) {
+      for (const table of ["batiments", "dossiers", "maintenances", "infrastructures", "associations", "activites"])
+        d.run(`UPDATE ${table} SET cite = ? WHERE cite = ?`, nouveau, ancien)
+      d.run("UPDATE commission_sessions SET titre = replace(titre, ?, ?)", ancien, nouveau)
+      d.run("UPDATE dossier_events SET detail = replace(detail, ?, ?) WHERE detail LIKE ?", ancien, nouveau, `%${ancien}%`)
+    }
+    d.run("UPDATE maintenances SET cite = 'Ancienne Cité' WHERE cite = 'Bois d''Ébène'")
+    // v5 : les cités deviennent des fiches à part entière (une cité peut exister avant d'avoir un bâtiment).
+    d.run("INSERT OR IGNORE INTO cites (nom) SELECT DISTINCT cite FROM batiments")
+    // Deux facultés du jeu de démonstration relevaient de Yaoundé II.
+    for (const table of ["dossiers", "users"]) {
+      d.run(`UPDATE ${table} SET faculte = 'Faculté des Sciences de l''Éducation' WHERE faculte = 'Faculté de Droit et Sciences Politiques'`)
+      d.run(`UPDATE ${table} SET faculte = 'Faculté des Arts, Lettres et Sciences Humaines' WHERE faculte = 'Faculté des Sciences Économiques et de Gestion'`)
+    }
+  })
+
+  // v6 : chaque membre de la commission est rattaché à son propre compte nominatif.
+  if (!d.all<{ name: string }>("PRAGMA table_info(commission_membres)").some((c) => c.name === "user_id"))
+    d.exec("ALTER TABLE commission_membres ADD COLUMN user_id INTEGER REFERENCES users(id)")
+  d.exec("CREATE UNIQUE INDEX IF NOT EXISTS commission_membres_user ON commission_membres(user_id)")
+  if (d.get("SELECT 1 FROM commission_membres WHERE user_id IS NULL LIMIT 1")) d.tx(() => creerMembresCommission(d))
+}
+
+export function db(): Db {
+  if (!g.__dcouDb) {
+    fs.mkdirSync(UPLOAD_DIR, { recursive: true })
+    const raw = new sqlite.DatabaseSync(path.join(DATA_DIR, "dcou.db"))
+    raw.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;")
+    raw.exec(schema)
+    const d = new Db(raw)
+    if (!d.get("SELECT 1 FROM users LIMIT 1")) {
+      // Base neuve : jeu de démonstration uniquement hors production ou sur demande explicite.
+      const demo = process.env.NODE_ENV !== "production" || process.env.DCOU_SEED_DEMO === "1"
+      d.tx(() => (demo ? seed(d) : initialiserProduction(d)))
+    }
+    g.__dcouDb = d
+  }
+  // Vérifié à chaque appel : un serveur de dev déjà lancé se met à niveau sans redémarrage.
+  if (g.__dcouSchema !== SCHEMA_VERSION) {
+    migrate(g.__dcouDb)
+    g.__dcouSchema = SCHEMA_VERSION
+  }
+  return g.__dcouDb
+}

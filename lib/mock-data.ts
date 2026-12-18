@@ -212,7 +212,7 @@ const detailOverrides: Record<string, Partial<DossierDetail>> = {
     faculte: "Faculté des Sciences",
     niveau: "Licence 3",
     typeChambre: "Commune",
-    chambre: { cite: "Cité Bois d'Ébène", batiment: "Bâtiment C", niveau: "Niveau 2", numero: "C-214" },
+    chambre: { cite: "Ancienne Cité Universitaire", batiment: "Bâtiment C", niveau: "Niveau 2", numero: "C-214" },
     pieces: [
       { nom: "Carte Nationale d'Identité", statut: "Validé" },
       { nom: "Acte de naissance", statut: "Validé" },
@@ -282,11 +282,11 @@ export function getDossierDetail(numero: string): DossierDetail | null {
 export const batimentsOptions = ["A", "B", "C", "D", "E", "F", "G", "H", "L"]
 
 export const batiments = [
-  { code: "A", cite: "Cité Bois d'Ébène", niveaux: 3, chambresParNiveau: 32, concierge: "Mme Essomba Régine", type: "Commune" },
-  { code: "B", cite: "Cité Bois d'Ébène", niveaux: 3, chambresParNiveau: 32, concierge: "M. Bekolo Pascal", type: "Commune" },
-  { code: "C", cite: "Cité Bois d'Ébène", niveaux: 2, chambresParNiveau: 16, concierge: "Mme Ngo Bell Sylvie", type: "Individuelle" },
-  { code: "D", cite: "Cité des Palmiers", niveaux: 3, chambresParNiveau: 24, concierge: "M. Onana Victor", type: "Commune" },
-  { code: "E", cite: "Cité des Palmiers", niveaux: 2, chambresParNiveau: 20, concierge: "Mme Fouda Brigitte", type: "Individuelle" },
+  { code: "A", cite: "Ancienne Cité Universitaire", niveaux: 3, chambresParNiveau: 32, concierge: "Mme Essomba Régine", type: "Commune" },
+  { code: "B", cite: "Ancienne Cité Universitaire", niveaux: 3, chambresParNiveau: 32, concierge: "M. Bekolo Pascal", type: "Commune" },
+  { code: "C", cite: "Ancienne Cité Universitaire", niveaux: 2, chambresParNiveau: 16, concierge: "Mme Ngo Bell Sylvie", type: "Individuelle" },
+  { code: "D", cite: "Nouvelle Cité Universitaire", niveaux: 3, chambresParNiveau: 24, concierge: "M. Onana Victor", type: "Commune" },
+  { code: "E", cite: "Nouvelle Cité Universitaire", niveaux: 2, chambresParNiveau: 20, concierge: "Mme Fouda Brigitte", type: "Individuelle" },
 ]
 
 // Inventaire mobilier standard contrôlé par le concierge à l'attribution
@@ -305,6 +305,167 @@ export const annexesNiveau = [
   { item: "Toilettes", detail: "2 blocs · 4 à 6 compartiments" },
   { item: "Buanderie", detail: "1 par niveau" },
   { item: "Magasin", detail: "1 par niveau" },
+]
+
+// ─────────────────────────────────────────────────────────────
+// M1 — Formulaire de demande de logement (étudiant)
+// ─────────────────────────────────────────────────────────────
+
+// La fiche d'information en ligne (imprimée et signée) est la pièce
+// maîtresse : le système la scanne (OCR) pour pré-remplir automatiquement
+// les informations personnelles de l'étudiant.
+
+export const piecesRequises = [
+  {
+    id: "fiche-info",
+    nom: "Fiche d'information en ligne signée",
+    description: "Photocopie de la fiche d'information en ligne dûment signée",
+    formats: "PDF, JPG, PNG",
+    obligatoire: true,
+    ocr: true, // déclenche l'extraction automatique des données
+  },
+  {
+    id: "cni",
+    nom: "Carte Nationale d'Identité",
+    description: "Photocopie de la carte nationale d'identité",
+    formats: "PDF, JPG, PNG",
+    obligatoire: true,
+    ocr: false,
+  },
+  {
+    id: "acte-naissance",
+    nom: "Acte de naissance",
+    description: "Une photocopie de l'acte de naissance",
+    formats: "PDF, JPG, PNG",
+    obligatoire: true,
+    ocr: false,
+  },
+  {
+    id: "recu-droits",
+    nom: "Reçu des droits universitaires (anciens)",
+    description: "Photocopie du reçu des droits universitaires de l'année dernière",
+    formats: "PDF, JPG, PNG",
+    obligatoire: false, // conditionnel — ancien uniquement
+    ocr: false,
+    condition: "ancien",
+  },
+  {
+    id: "recu-preinscription",
+    nom: "Reçu de préinscription (nouveaux)",
+    description: "Photocopie du reçu des frais de préinscription",
+    formats: "PDF, JPG, PNG",
+    obligatoire: false, // conditionnel — nouveau uniquement
+    ocr: false,
+    condition: "nouveau",
+  },
+  {
+    id: "photos-4x4",
+    nom: "02 photos 4×4",
+    description: "Deux photos d'identité format 4×4 cm sur fond blanc",
+    formats: "JPG, PNG",
+    obligatoire: true,
+    ocr: false,
+  },
+]
+
+// Simulation des données extraites par OCR de la fiche d'information
+export const ocrExtraction = {
+  nom: "Mballa Nguema",
+  prenom: "Aline",
+  dateNaissance: "14/03/2003",
+  lieuNaissance: "Bafoussam",
+  telephone: "+237 6 90 12 34 56",
+  email: "aline.mballa@facsciences.uy1.cm",
+  matricule: "21A0457UY1",
+  faculte: "Faculté des Sciences",
+  niveau: "Licence 3",
+  anneeAcademique: "2025 – 2026",
+  adresseFamille: "Quartier Kamkop, Bafoussam, Région de l'Ouest",
+  boursier: true,
+  confidence: 94, // % de confiance OCR
+}
+
+export const facultes = [
+  "Faculté des Sciences",
+  "Faculté des Arts, Lettres et Sciences Humaines",
+  "Faculté des Arts, Lettres et Sciences Humaines",
+  "Faculté de Médecine et des Sciences Biomédicales",
+  "Faculté des Sciences de l'Éducation",
+  "École Nationale Supérieure Polytechnique de Yaoundé",
+  "École Normale Supérieure de Yaoundé",
+  "Institut Universitaire de Technologie du Bois de Mbalmayo",
+]
+
+export const niveauxEtude = [
+  "Licence 1",
+  "Licence 2",
+  "Licence 3",
+  "Master 1",
+  "Master 2",
+  "Doctorat",
+]
+
+export const typesChambres = [
+  { type: "Commune", description: "Chambre partagée (2 occupants)", tarif: 50000 },
+  { type: "Individuelle", description: "Chambre individuelle (1 occupant)", tarif: 60000 },
+]
+
+export const citesDisponibles = [
+  { nom: "Ancienne Cité Universitaire", batiments: ["A", "B", "C"], places: 68 },
+  { nom: "Nouvelle Cité Universitaire", batiments: ["D", "E"], places: 44 },
+]
+
+// Historique complet du dossier étudiant (vue détaillée)
+export const dossierHistoriqueComplet = [
+  {
+    date: "02 oct. 2025",
+    heure: "14:30",
+    action: "Chambre A-214 attribuée",
+    detail: "Attribution par P. Nkolo — Bâtiment A, Niveau 2, chambre commune",
+    type: "attribution" as const,
+  },
+  {
+    date: "02 oct. 2025",
+    heure: "10:15",
+    action: "Paiement partiel reçu",
+    detail: "35 000 FCFA via MTN Mobile Money — Réf. TXN-88921",
+    type: "paiement" as const,
+  },
+  {
+    date: "26 sept. 2025",
+    heure: "16:45",
+    action: "Dossier retenu par la commission",
+    detail: "Score : 82/100 — Critères remplis : boursière, distance significative (Bafoussam)",
+    type: "decision" as const,
+  },
+  {
+    date: "22 sept. 2025",
+    heure: "09:00",
+    action: "Examen par la commission d'attribution",
+    detail: "Dossier transmis à la session Campagne 2025–2026",
+    type: "examen" as const,
+  },
+  {
+    date: "18 sept. 2025",
+    heure: "11:20",
+    action: "Pièces justificatives validées",
+    detail: "CNI, acte de naissance et reçu conformes",
+    type: "validation" as const,
+  },
+  {
+    date: "14 sept. 2025",
+    heure: "08:50",
+    action: "Données OCR vérifiées",
+    detail: "Informations extraites de la fiche validées par l'étudiant — confiance OCR : 94 %",
+    type: "validation" as const,
+  },
+  {
+    date: "12 sept. 2025",
+    heure: "15:42",
+    action: "Dossier soumis en ligne",
+    detail: "Numéro attribué : DCOU-2025-04872 — Fiche scannée + 5 pièces téléversées",
+    type: "soumission" as const,
+  },
 ]
 
 // ─────────────────────────────────────────────────────────────
@@ -378,6 +539,205 @@ export const commissionStats = {
   dateOuverture: "15 sept. 2025",
   dateCloture: "30 oct. 2025",
 }
+
+// ── Sessions de commission ───────────────────────────────────
+
+export type SessionStatut = "Programmée" | "En cours" | "Clôturée" | "Annulée"
+
+export const sessionsCommission = [
+  {
+    id: "SES-001",
+    titre: "Session 1 — Examen des dossiers prioritaires",
+    date: "22 sept. 2025",
+    heure: "09:00 – 12:30",
+    statut: "Clôturée" as SessionStatut,
+    dossiersPrevus: 120,
+    dossiersTraites: 120,
+    retenus: 84,
+    refuses: 36,
+    membresPresents: 4,
+    membresTotaux: 5,
+    quorum: true,
+  },
+  {
+    id: "SES-002",
+    titre: "Session 2 — Dossiers boursiers et situations sociales",
+    date: "29 sept. 2025",
+    heure: "09:00 – 13:00",
+    statut: "Clôturée" as SessionStatut,
+    dossiersPrevus: 200,
+    dossiersTraites: 198,
+    retenus: 142,
+    refuses: 56,
+    membresPresents: 5,
+    membresTotaux: 5,
+    quorum: true,
+  },
+  {
+    id: "SES-003",
+    titre: "Session 3 — Dossiers réguliers (Ancienne Cité Universitaire)",
+    date: "06 oct. 2025",
+    heure: "09:00 – 16:00",
+    statut: "En cours" as SessionStatut,
+    dossiersPrevus: 350,
+    dossiersTraites: 214,
+    retenus: 128,
+    refuses: 86,
+    membresPresents: 4,
+    membresTotaux: 5,
+    quorum: true,
+  },
+  {
+    id: "SES-004",
+    titre: "Session 4 — Dossiers réguliers (Nouvelle Cité Universitaire)",
+    date: "13 oct. 2025",
+    heure: "09:00 – 16:00",
+    statut: "Programmée" as SessionStatut,
+    dossiersPrevus: 280,
+    dossiersTraites: 0,
+    retenus: 0,
+    refuses: 0,
+    membresPresents: 0,
+    membresTotaux: 5,
+    quorum: false,
+  },
+  {
+    id: "SES-005",
+    titre: "Session 5 — Recours et cas spéciaux",
+    date: "20 oct. 2025",
+    heure: "10:00 – 12:00",
+    statut: "Programmée" as SessionStatut,
+    dossiersPrevus: 45,
+    dossiersTraites: 0,
+    retenus: 0,
+    refuses: 0,
+    membresPresents: 0,
+    membresTotaux: 5,
+    quorum: false,
+  },
+]
+
+// Votes consolidés par dossier (détail par membre)
+export const votesConsolides = [
+  {
+    dossier: "DCOU-2025-04872",
+    nom: "Aline Mballa",
+    initiales: "AM",
+    votes: [
+      { membre: "EJ", decision: "Retenu" as const, note: 5, commentaire: "Très bon dossier." },
+      { membre: "NM", decision: "Retenu" as const, note: 4, commentaire: "Situation sociale confirmée." },
+      { membre: "AC", decision: "Retenu" as const, note: 5, commentaire: "Boursière, prioritaire." },
+      { membre: "OB", decision: "Retenu" as const, note: 4, commentaire: "" },
+    ],
+    scoreParCritere: { boursier: 30, distance: 22, annee: 15, social: 15 },
+    scoreFinal: 82,
+    decisionFinale: "Retenu" as CommissionStatut,
+  },
+  {
+    dossier: "DCOU-2025-04871",
+    nom: "Junior Fotso",
+    initiales: "JF",
+    votes: [
+      { membre: "EJ", decision: "Refusé" as const, note: 2, commentaire: "Domicile trop proche." },
+      { membre: "NM", decision: "Retenu" as const, note: 3, commentaire: "Situation familiale à vérifier." },
+      { membre: "AC", decision: "Refusé" as const, note: 2, commentaire: "Non prioritaire." },
+      { membre: "OB", decision: "Refusé" as const, note: 2, commentaire: "" },
+    ],
+    scoreParCritere: { boursier: 0, distance: 5, annee: 20, social: 10 },
+    scoreFinal: 44,
+    decisionFinale: "En délibération" as CommissionStatut,
+  },
+  {
+    dossier: "DCOU-2025-04869",
+    nom: "Boris Atangana",
+    initiales: "BA",
+    votes: [
+      { membre: "EJ", decision: "Refusé" as const, note: 1, commentaire: "Dossier incomplet, domicile Yaoundé." },
+      { membre: "NM", decision: "Refusé" as const, note: 1, commentaire: "Aucune priorité." },
+      { membre: "AC", decision: "Refusé" as const, note: 1, commentaire: "Acte de naissance non conforme." },
+      { membre: "OB", decision: "Refusé" as const, note: 1, commentaire: "" },
+    ],
+    scoreParCritere: { boursier: 0, distance: 3, annee: 10, social: 8 },
+    scoreFinal: 21,
+    decisionFinale: "Refusé" as CommissionStatut,
+  },
+]
+
+// Journal d'audit de la commission
+export const journalAudit = [
+  {
+    date: "06 oct. 2025",
+    heure: "14:12",
+    acteur: "Pr. Essama Joseph",
+    action: "Vote enregistré",
+    detail: "Dossier DCOU-2025-04868 (Sandra Bilon) — Retenu, note 5/5",
+    session: "SES-003",
+  },
+  {
+    date: "06 oct. 2025",
+    heure: "11:45",
+    acteur: "Dr. Nkolo Martine",
+    action: "Vote enregistré",
+    detail: "Dossier DCOU-2025-04871 (Junior Fotso) — Retenu, note 3/5",
+    session: "SES-003",
+  },
+  {
+    date: "06 oct. 2025",
+    heure: "09:02",
+    acteur: "Système",
+    action: "Session ouverte",
+    detail: "Session SES-003 — 350 dossiers chargés, quorum atteint (4/5)",
+    session: "SES-003",
+  },
+  {
+    date: "29 sept. 2025",
+    heure: "13:05",
+    acteur: "Système",
+    action: "Session clôturée",
+    detail: "Session SES-002 — 198/200 dossiers traités, 142 retenus, 56 refusés",
+    session: "SES-002",
+  },
+  {
+    date: "29 sept. 2025",
+    heure: "12:30",
+    acteur: "Pr. Essama Joseph",
+    action: "Liste générée",
+    detail: "Export PDF des résultats de la session SES-002 signé par le Président",
+    session: "SES-002",
+  },
+  {
+    date: "29 sept. 2025",
+    heure: "09:00",
+    acteur: "Système",
+    action: "Session ouverte",
+    detail: "Session SES-002 — 200 dossiers chargés, quorum atteint (5/5)",
+    session: "SES-002",
+  },
+  {
+    date: "22 sept. 2025",
+    heure: "12:35",
+    acteur: "Système",
+    action: "Session clôturée",
+    detail: "Session SES-001 — 120/120 dossiers traités, 84 retenus, 36 refusés",
+    session: "SES-001",
+  },
+  {
+    date: "22 sept. 2025",
+    heure: "09:00",
+    acteur: "Système",
+    action: "Session ouverte",
+    detail: "Session SES-001 — 120 dossiers chargés, quorum atteint (4/5)",
+    session: "SES-001",
+  },
+  {
+    date: "15 sept. 2025",
+    heure: "08:00",
+    acteur: "Daniel Abena",
+    action: "Campagne ouverte",
+    detail: "Ouverture de la Campagne 2025–2026, critères de sélection configurés",
+    session: "—",
+  },
+]
 
 // ─────────────────────────────────────────────────────────────
 // M5 — Renouvellement automatisé
@@ -659,17 +1019,17 @@ export const infraStats = [
 export const planningMaintenance = [
   {
     id: "MAINT-021", titre: "Révision réseau électrique — Bloc B",
-    cite: "Bois d'Ébène", date: "30 oct. 2025", duree: "4 h",
+    cite: "Ancienne Cité", date: "30 oct. 2025", duree: "4 h",
     technicien: "Camtel Électricité", statut: "Programmé",
   },
   {
-    id: "MAINT-022", titre: "Nettoyage citernes d'eau — Palmiers",
-    cite: "Cité des Palmiers", date: "05 nov. 2025", duree: "1 j",
+    id: "MAINT-022", titre: "Nettoyage citernes d'eau — Nouvelle Cité",
+    cite: "Nouvelle Cité Universitaire", date: "05 nov. 2025", duree: "1 j",
     technicien: "Service hygiène UY1", statut: "Programmé",
   },
   {
     id: "MAINT-020", titre: "Inspection toiture Bloc A",
-    cite: "Bois d'Ébène", date: "12 oct. 2025", duree: "2 h",
+    cite: "Ancienne Cité", date: "12 oct. 2025", duree: "2 h",
     technicien: "Entreprise BTP Rénov'Cam", statut: "Terminé",
   },
 ]
@@ -693,7 +1053,7 @@ export const archives = [
     annee: "2025",
   },
   {
-    id: "ARC-2025-002", nom: "Listes d'attribution — Cité Bois d'Ébène 2025", categorie: "Attribution" as ArchiveCategorie,
+    id: "ARC-2025-002", nom: "Listes d'attribution — Ancienne Cité Universitaire 2025", categorie: "Attribution" as ArchiveCategorie,
     date: "06 oct. 2025", taille: "1,1 Mo", format: "PDF", auteur: "P. Nkolo",
     annee: "2025",
   },
@@ -718,7 +1078,7 @@ export const archives = [
     annee: "2025",
   },
   {
-    id: "ARC-2024-075", nom: "Listes d'attribution — Cité des Palmiers 2024", categorie: "Attribution" as ArchiveCategorie,
+    id: "ARC-2024-075", nom: "Listes d'attribution — Nouvelle Cité Universitaire 2024", categorie: "Attribution" as ArchiveCategorie,
     date: "08 oct. 2024", taille: "980 Ko", format: "PDF", auteur: "P. Nkolo",
     annee: "2024",
   },
@@ -753,7 +1113,7 @@ export const archiveStats = [
 export const etudiantRenouvellement = {
   statut: "En attente" as RenouvellementStatut,
   chambre: "C-214",
-  cite: "Cité Bois d'Ébène",
+  cite: "Ancienne Cité Universitaire",
   dateLimit: "30 oct. 2025",
   detteLoyer: false,
   reinscrit: true,
@@ -761,5 +1121,5 @@ export const etudiantRenouvellement = {
 }
 
 export const etudiantActivites = activites.filter(
-  (a) => a.cite === "Cité Bois d'Ébène" || a.cite === "Toutes les cités"
+  (a) => a.cite === "Ancienne Cité Universitaire" || a.cite === "Toutes les cités"
 ).slice(0, 3)

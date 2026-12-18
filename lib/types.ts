@@ -1,0 +1,626 @@
+// Contrat de données partagé entre le client (stores) et le serveur (API).
+
+export type Role = "ETUDIANT" | "ADMIN" | "GESTIONNAIRE" | "COMPTABLE" | "COMMISSION" | "CONCIERGE"
+
+export const STAFF_ROLES: Role[] = ["ADMIN", "GESTIONNAIRE", "COMPTABLE", "COMMISSION", "CONCIERGE"]
+
+export const roleLabels: Record<Role, string> = {
+  ETUDIANT: "Étudiant",
+  ADMIN: "Administrateur",
+  GESTIONNAIRE: "Gestionnaire dossiers",
+  COMPTABLE: "Agent comptable",
+  COMMISSION: "Membre de commission",
+  CONCIERGE: "Concierge",
+}
+
+// ── Droits d'accès : chaque rôle ne voit que les rubriques qui le concernent ──
+
+export type Section =
+  | "apercu" | "dossiers" | "commission" | "renouvellements" | "chambres" | "paiements"
+  | "infrastructures" | "notifications" | "activites" | "archives" | "parametres"
+
+/** Source unique des droits de lecture, appliquée par l'API et par la navigation. */
+export const ACCES: Record<Section, Role[]> = {
+  apercu: STAFF_ROLES,
+  dossiers: ["ADMIN", "GESTIONNAIRE", "COMMISSION"],
+  commission: ["ADMIN", "COMMISSION"],
+  renouvellements: ["ADMIN", "GESTIONNAIRE"],
+  chambres: ["ADMIN", "GESTIONNAIRE", "CONCIERGE"],
+  paiements: ["ADMIN", "COMPTABLE"],
+  infrastructures: ["ADMIN", "GESTIONNAIRE", "CONCIERGE"],
+  notifications: ["ADMIN", "GESTIONNAIRE", "CONCIERGE"],
+  activites: ["ADMIN", "GESTIONNAIRE", "CONCIERGE"],
+  archives: ["ADMIN", "GESTIONNAIRE", "COMPTABLE", "COMMISSION"],
+  parametres: STAFF_ROLES,
+}
+
+export const peut = (role: Role | undefined, section: Section) => !!role && ACCES[section].includes(role)
+
+/** Rôles qui instruisent les dossiers et gèrent le parc (écriture). */
+export const INSTRUCTION: Role[] = ["ADMIN", "GESTIONNAIRE"]
+
+export const ARCHIVE_CATEGORIES = ["Attribution", "Procès-verbal", "Paiement", "Correspondance", "RH", "Infrastructure"] as const
+
+/** Catégories d'archives consultables par rôle. */
+export function categoriesArchives(role: Role | undefined): string[] {
+  if (role === "ADMIN" || role === "GESTIONNAIRE") return [...ARCHIVE_CATEGORIES]
+  if (role === "COMPTABLE") return ["Paiement"]
+  if (role === "COMMISSION") return ["Attribution", "Procès-verbal"]
+  return []
+}
+
+export interface SessionUser {
+  id: number
+  role: Role
+  nom: string
+  prenom: string
+  email: string
+  matricule?: string
+  telephone?: string
+  faculte?: string
+  niveau?: string
+  /** Code du bâtiment dont un concierge a la charge. */
+  batiment?: string
+  initiales: string
+}
+
+// ── Dossiers ────────────────────────────────────────────────
+
+export type DossierStatut = "Soumis" | "En examen" | "Retenu" | "Attribué" | "Refusé"
+export type PieceStatut = "Validé" | "En attente" | "Refusé"
+
+export interface DossierPiece {
+  nom: string
+  statut: PieceStatut
+  fichier?: string
+  fileId?: string
+}
+
+export interface DossierEvent {
+  action: string
+  date: string
+  heure?: string
+  detail?: string
+  type?: string
+}
+
+export interface DossierChambre {
+  numero: string
+  cite: string
+  batiment: string
+  niveau: string
+  capacite?: number
+}
+
+/** Rubriques de la fiche de logement officielle qui ne figurent pas déjà sur le dossier. */
+export interface FicheLogementData {
+  sexe: "MASCULIN" | "FÉMININ"
+  residenceActuelle: string
+  nationalite: string
+  regionOrigine: string
+  departementOrigine: string
+  filiere: string
+  classeReprise: string
+  dejaHabite: boolean
+  premiereAnnee: string
+  derniereAnnee: string
+  nomPere: string
+  professionPere: string
+  nomMere: string
+  professionMere: string
+  correspondant: string
+  telephoneCorrespondant: string
+  villeCorrespondant: string
+  sport: boolean
+  art: boolean
+  /** Date d'acceptation en ligne de l'engagement (renseignée par le serveur). */
+  engagementLe?: string
+}
+
+/** Les dix régions du Cameroun et leurs 58 départements. */
+export const DEPARTEMENTS: Record<string, string[]> = {
+  Adamaoua: ["Djérem", "Faro-et-Déo", "Mayo-Banyo", "Mbéré", "Vina"],
+  Centre: ["Haute-Sanaga", "Lekié", "Mbam-et-Inoubou", "Mbam-et-Kim", "Méfou-et-Afamba", "Méfou-et-Akono", "Mfoundi", "Nyong-et-Kéllé", "Nyong-et-Mfoumou", "Nyong-et-So'o"],
+  Est: ["Boumba-et-Ngoko", "Haut-Nyong", "Kadey", "Lom-et-Djérem"],
+  "Extrême-Nord": ["Diamaré", "Logone-et-Chari", "Mayo-Danay", "Mayo-Kani", "Mayo-Sava", "Mayo-Tsanaga"],
+  Littoral: ["Moungo", "Nkam", "Sanaga-Maritime", "Wouri"],
+  Nord: ["Bénoué", "Faro", "Mayo-Louti", "Mayo-Rey"],
+  "Nord-Ouest": ["Boyo", "Bui", "Donga-Mantung", "Menchum", "Mezam", "Momo", "Ngo-Ketunjia"],
+  Ouest: ["Bamboutos", "Haut-Nkam", "Hauts-Plateaux", "Koung-Khi", "Menoua", "Mifi", "Ndé", "Noun"],
+  Sud: ["Dja-et-Lobo", "Mvila", "Océan", "Vallée-du-Ntem"],
+  "Sud-Ouest": ["Fako", "Koupé-Manengouba", "Lebialem", "Manyu", "Meme", "Ndian"],
+}
+export const REGIONS = Object.keys(DEPARTEMENTS)
+
+/** Caution comprise dans le montant annuel dû pour une chambre. */
+export const CAUTION = 10000
+
+/** Points du Règlement Intérieur repris sur la fiche de logement, après la clause de loyer. */
+export const engagements = [
+  "à libérer obligatoirement ma chambre au plus tard le 31 juillet de l'année académique en cours ;",
+  "à ne pas changer délibérément de chambre ;",
+  "à ne pas céder ma chambre à une autre personne ;",
+  "à n'héberger personne dans ma chambre ;",
+  "à ne pas déplacer le matériel d'une chambre à une autre (lit, matelas, table, chaise, banc, miroir, etc.) sans autorisation préalable de la Division des Logements ;",
+  "à conserver ma chambre en bon état en évitant de planter les clous ou crochets aux murs et d'y coller des affiches ;",
+  "à réparer à mes frais toutes les dégradations dues à ma négligence ;",
+  "à assurer la propreté des lieux communs (couloirs, WC, escaliers, cours, etc.) suivant un planning établi ;",
+  "à ne pas jeter les ordures par la fenêtre, mais les déposer dans les poubelles affectées à cet effet ;",
+  "à prendre part aux travaux d'investissement humain dans le cadre de la campagne « CAMPUS PROPRE » ;",
+  "à ne pas être responsable des visites intempestives, des bruits, des agressions et du vol à la Cité ;",
+  "à ne mettre aucune affiche à la Cité Universitaire sans une autorisation préalable du Directeur du Centre des Œuvres Universitaires ;",
+  "à ne tenir aucune réunion politique ou religieuse dans ma chambre ;",
+  "à ne pas planter les clous sur les murs de la chambre ;",
+  "à ne pas refaire la peinture de la chambre ;",
+]
+
+export interface DossierRecord {
+  numero: string
+  nom: string
+  prenom?: string
+  matricule: string
+  initiales: string
+  /** Photo d'identité jointe au dossier (identifiant de fichier), si c'est une image. */
+  photoId?: string
+  cite: string
+  typeChambre: string
+  date: string
+  statut: DossierStatut
+  score?: number
+  telephone?: string
+  email?: string
+  dateNaissance?: string
+  lieuNaissance?: string
+  faculte?: string
+  niveau?: string
+  anneeAcademique?: string
+  adresseFamille?: string
+  boursier?: boolean
+  handicap?: boolean
+  typeEtudiant?: "ancien" | "nouveau"
+  /** Numéro d'ordre de la demande, imprimé sur la fiche de logement. */
+  ordre?: number
+  fiche?: FicheLogementData
+  pieces: DossierPiece[]
+  historique: DossierEvent[]
+  chambre?: DossierChambre
+  paiement?: { total: number; paye: number; echeance: string; devise?: string }
+  recours?: RecoursItem
+}
+
+export interface RecoursItem {
+  id: number
+  dossier: string
+  nom: string
+  motif: string
+  statut: "Déposé" | "Accepté" | "Rejeté"
+  reponse?: string
+  date: string
+}
+
+export interface OcrExtraction {
+  nom: string
+  prenom: string
+  dateNaissance: string
+  lieuNaissance: string
+  telephone: string
+  email: string
+  matricule: string
+  faculte: string
+  niveau: string
+  anneeAcademique: string
+  adresseFamille: string
+  boursier: boolean
+  confidence: number // 0 = pré-remplissage depuis le compte, pas de lecture du document
+}
+
+/** Facultés et grandes écoles de l'Université de Yaoundé I (liste par défaut, modifiable par l'administrateur). */
+export const ETABLISSEMENTS_UY1 = [
+  "Faculté des Arts, Lettres et Sciences Humaines",
+  "Faculté des Sciences",
+  "Faculté de Médecine et des Sciences Biomédicales",
+  "Faculté des Sciences de l'Éducation",
+  "École Nationale Supérieure Polytechnique de Yaoundé",
+  "École Normale Supérieure de Yaoundé",
+  "École Normale Supérieure d'Enseignement Technique d'Ebolowa",
+  "Institut Universitaire de Technologie du Bois de Mbalmayo",
+  "Centre de Biotechnologie",
+]
+
+/** Informations de campagne visibles par tout utilisateur connecté. */
+export interface CampagneInfo {
+  etablissements: string[]
+  /** L'administrateur choisit d'afficher ou non la maquette 3D du campus. */
+  maquette3d: boolean
+  annee: string
+  depotOuvert: boolean
+  dateDebut: string
+  dateFin: string
+  tarifs: { Commune: number; Individuelle: number }
+  cites: { nom: string; batiments: string[]; places: number }[]
+}
+
+// ── Chambres ────────────────────────────────────────────────
+
+export type ChambreStatut = "Disponible" | "Complète" | "Maintenance"
+
+export interface ChambreItem {
+  numero: string
+  cite: string
+  batiment: string
+  bloc: string
+  type: string
+  capacite: number
+  occupee: number
+  statut: ChambreStatut
+  occupants: { nom: string; dossier: string; matricule: string; telephone?: string; aJour: boolean; photoId?: string }[]
+}
+
+export interface BatimentItem {
+  code: string
+  nom: string
+  cite: string
+  niveaux: number
+  type: string
+  concierge: string
+  total: number
+  occupe: number
+}
+
+export interface ChambresData {
+  /** Toutes les cités, y compris celles qui n'ont pas encore de bâtiment. */
+  cites: string[]
+  batiments: BatimentItem[]
+  chambres: ChambreItem[]
+}
+
+// ── Paiements ───────────────────────────────────────────────
+
+export type PaymentMethod = "mtn" | "orange" | "banque"
+export type PaymentStatus = "Confirmé" | "En cours" | "Échoué"
+
+export interface TransactionRecord {
+  id: string
+  ref: string
+  nom: string
+  matricule: string
+  initiales: string
+  /** Photo d'identité jointe au dossier (identifiant de fichier), si c'est une image. */
+  photoId?: string
+  moyen: string
+  moyenId: PaymentMethod
+  telephone?: string
+  montant: number
+  date: string
+  heure: string
+  statut: PaymentStatus
+  motif: string
+  chambre?: string
+  recuNumero: string
+  codeValidation: string
+}
+
+export interface StudentPaymentProfile {
+  dossierNumero: string | null
+  montantTotal: number
+  montantPaye: number
+  soldeRestant: number
+  echeance: string
+  chambreNumero: string
+  chambreCite: string
+}
+
+export interface PaymentStoreState {
+  transactions: TransactionRecord[]
+  studentProfile: StudentPaymentProfile
+}
+
+export interface RecuVerification {
+  valide: boolean
+  recuNumero?: string
+  ref?: string
+  nom?: string
+  matricule?: string
+  montant?: number
+  moyen?: string
+  date?: string
+  chambre?: string
+  statut?: PaymentStatus
+}
+
+// ── Commission ──────────────────────────────────────────────
+
+export type SessionStatut = "Programmée" | "En cours" | "Clôturée" | "Annulée"
+
+export interface CommissionVote {
+  id: string
+  membreNom: string
+  membreRole: string
+  decision: "Retenu" | "Refusé"
+  note: number
+  commentaire?: string
+  date: string
+  heure: string
+}
+
+export interface CommissionDossierItem {
+  numero: string
+  nom: string
+  matricule: string
+  initiales: string
+  /** Photo d'identité jointe au dossier (identifiant de fichier), si c'est une image. */
+  photoId?: string
+  faculte: string
+  niveau?: string
+  boursier: boolean
+  distance: string
+  distanceKm?: number
+  handicap?: boolean
+  situationSociale?: string
+  note: number // score calculé sur 100
+  statut: "À examiner" | "En délibération" | "Retenu" | "Refusé"
+  votes: CommissionVote[]
+  chambreProposee?: string
+}
+
+export interface CommissionMembreItem {
+  id: string
+  nom: string
+  role: string
+  initiales: string
+  presence: "Présent" | "Absent" | "En retard"
+  signatureElectronique?: string
+  /** Vrai pour le membre rattaché au compte actuellement connecté. */
+  estMoi?: boolean
+}
+
+export type CritereCle = "boursier" | "distance" | "annee" | "social" | "academique"
+
+export interface CommissionCritereItem {
+  id: string
+  cle?: CritereCle
+  critere: string
+  poids: number // pourcentage (0-100)
+  actif: boolean
+  description?: string
+}
+
+export interface CommissionSessionItem {
+  id: string
+  titre: string
+  date: string
+  heure: string
+  statut: SessionStatut
+  dossiersPrevus: number
+  dossiersTraites: number
+  retenus: number
+  refuses: number
+  membresPresents: number
+  membresTotaux: number
+  quorum: boolean
+}
+
+export interface AuditLogItem {
+  id: string
+  date: string
+  heure: string
+  acteur: string
+  action: string
+  detail: string
+  session: string
+}
+
+export interface CommissionState {
+  activeSessionId: string
+  sessions: CommissionSessionItem[]
+  dossiers: CommissionDossierItem[]
+  membres: CommissionMembreItem[]
+  criteres: CommissionCritereItem[]
+  auditLogs: AuditLogItem[]
+}
+
+// ── Renouvellements ─────────────────────────────────────────
+
+export type RenouvellementStatut = "Validé" | "En attente" | "Non répondu" | "Refusé" | "Libéré"
+
+export interface RenouvellementItem {
+  numero: string
+  nom: string
+  matricule: string
+  initiales: string
+  /** Photo d'identité jointe au dossier (identifiant de fichier), si c'est une image. */
+  photoId?: string
+  chambre: string
+  cite: string
+  statut: RenouvellementStatut
+  dateReponse: string
+  detteLoyer: boolean
+  reinscrit: boolean
+  relances: number
+}
+
+export interface RenouvellementsData {
+  periode: string
+  dateLimite: string
+  items: RenouvellementItem[]
+  // Renseigné pour un étudiant : sa propre situation (null s'il n'a pas de chambre)
+  mien: (RenouvellementItem & { eligible: boolean; soldeRestant: number }) | null
+}
+
+// ── Notifications ───────────────────────────────────────────
+
+export type NotifCanal = "SMS" | "Email" | "SMS + Email"
+
+export interface NotificationItem {
+  id: string
+  type: string
+  canal: NotifCanal
+  sujet: string
+  message?: string
+  destinataires: string
+  envoiDate: string
+  tauxLecture: number
+  statut: string
+}
+
+export interface TriggerItem {
+  id: number
+  evenement: string
+  canal: string
+  actif: boolean
+}
+
+export interface NotificationsData {
+  notifications: NotificationItem[]
+  triggers: TriggerItem[]
+  cibles: string[]
+}
+
+export interface InboxItem {
+  id: number
+  titre: string
+  message: string
+  type: string
+  lu: boolean
+  date: string
+}
+
+// ── Activités ───────────────────────────────────────────────
+
+export interface ActiviteItem {
+  id: string
+  titre: string
+  categorie: string
+  cite: string
+  date: string
+  heure: string
+  capacite: number
+  inscrits: number
+  statut: string
+  description: string
+  inscrit: boolean
+}
+
+export interface AssociationItem {
+  nom: string
+  cite: string
+  membres: number
+  president: string
+  actif: boolean
+  description: string
+}
+
+export interface ActivitesData {
+  activites: ActiviteItem[]
+  associations: AssociationItem[]
+}
+
+// ── Infrastructures ─────────────────────────────────────────
+
+export type TicketStatut = "Signalé" | "Assigné" | "En cours" | "Résolu" | "Fermé"
+
+export interface TicketItem {
+  id: string
+  titre: string
+  cite: string
+  infra?: string
+  signalePar: string
+  dateSignalement: string
+  statut: TicketStatut
+  priorite: string
+  assigneA: string
+  description: string
+  photoId?: string
+}
+
+export interface InfraItem {
+  id: string
+  nom: string
+  type: string
+  cite: string
+  etat: string
+  capacite: string
+  derniereIntervention: string
+  description: string
+}
+
+export interface MaintenanceItem {
+  id: string
+  titre: string
+  cite: string
+  date: string
+  duree: string
+  technicien: string
+  statut: string
+}
+
+export interface InfraData {
+  tickets: TicketItem[]
+  infrastructures: InfraItem[]
+  planning: MaintenanceItem[]
+  /** Personnes pouvant être désignées sur un ticket (vide si l'utilisateur ne gère pas les tickets). */
+  intervenants: string[]
+}
+
+// ── Archives ────────────────────────────────────────────────
+
+export interface ArchiveItem {
+  id: string
+  nom: string
+  categorie: string
+  date: string
+  taille: string
+  format: string
+  auteur: string
+  annee: string
+  fileId?: string
+}
+
+// ── Paramètres, équipe, audit, tableau de bord ──────────────
+
+export interface Parametres {
+  campagne: {
+    annee: string
+    depotOuvert: boolean
+    dateDebut: string
+    dateFin: string
+    echeancePaiement: string
+  }
+  tarifs: { Commune: number; Individuelle: number }
+  options: { paiementMomo: boolean; validationOcr: boolean; notificationsSms: boolean; maquette3d: boolean }
+  /** Facultés et écoles proposées dans la demande de chambre. */
+  etablissements: string[]
+}
+
+export interface EquipeMembre {
+  id: number
+  nom: string
+  role: Role
+  email: string
+  initiales: string
+  actif: boolean
+  batiment?: string
+}
+
+export interface AuditItem {
+  id: number
+  date: string
+  heure: string
+  acteur: string
+  action: string
+  detail: string
+}
+
+/** Tableau de bord composé par le serveur selon le rôle de l'utilisateur. */
+export interface DashboardData {
+  titre: string
+  sousTitre: string
+  kpis: { label: string; valeur: string; evolution: string; tendance: "up" | "down" | "neutral" }[]
+  alertes: { cle: "tickets" | "recours" | "paiements" | "renouvellements"; label: string; valeur: number; href: string }[]
+  recents: {
+    titre: string
+    lien?: { label: string; href: string }
+    items: { id: string; nom: string; detail: string; statut: string; initiales: string; href: string; photoId?: string }[]
+  }
+  repartition: { titre: string; unite: string; lignes: { label: string; valeur: number; total: number }[] }
+}

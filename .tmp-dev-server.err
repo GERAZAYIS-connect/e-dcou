@@ -1,0 +1,98 @@
+[api] POST /auth/login Error: no such column: user_id
+    at db (lib\server\db.ts:304:9)
+    at handle (lib\server\http.ts:147:17)
+    at handler (app\api\[...path]\route.ts:11:61)
+  302 |     const raw = new sqlite.DatabaseSync(path.join(DATA_DIR, "dcou.db"))
+  303 |     raw.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = ...
+> 304 |     raw.exec(schema)
+      |         ^
+  305 |     const d = new Db(raw)
+  306 |     if (!d.get("SELECT 1 FROM users LIMIT 1")) {
+  307 |       // Base neuve : jeu de démonstration uniquement hors production ou sur demande expl... {
+  code: 'ERR_SQLITE_ERROR',
+  errcode: 1,
+  errstr: 'SQL logic error'
+}
+[api] POST /auth/login Error: no such column: user_id
+    at db (lib\server\db.ts:304:9)
+    at handle (lib\server\http.ts:147:17)
+    at handler (app\api\[...path]\route.ts:11:61)
+  302 |     const raw = new sqlite.DatabaseSync(path.join(DATA_DIR, "dcou.db"))
+  303 |     raw.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = ...
+> 304 |     raw.exec(schema)
+      |         ^
+  305 |     const d = new Db(raw)
+  306 |     if (!d.get("SELECT 1 FROM users LIMIT 1")) {
+  307 |       // Base neuve : jeu de démonstration uniquement hors production ou sur demande expl... {
+  code: 'ERR_SQLITE_ERROR',
+  errcode: 1,
+  errstr: 'SQL logic error'
+}
+[api] POST /auth/login Error: no such column: user_id
+    at db (lib\server\db.ts:304:9)
+    at handle (lib\server\http.ts:147:17)
+    at handler (app\api\[...path]\route.ts:11:61)
+  302 |     const raw = new sqlite.DatabaseSync(path.join(DATA_DIR, "dcou.db"))
+  303 |     raw.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = ...
+> 304 |     raw.exec(schema)
+      |         ^
+  305 |     const d = new Db(raw)
+  306 |     if (!d.get("SELECT 1 FROM users LIMIT 1")) {
+  307 |       // Base neuve : jeu de démonstration uniquement hors production ou sur demande expl... {
+  code: 'ERR_SQLITE_ERROR',
+  errcode: 1,
+  errstr: 'SQL logic error'
+}
+[api] POST /auth/login Error: no such column: user_id
+    at db (lib\server\db.ts:304:9)
+    at handle (lib\server\http.ts:147:17)
+    at handler (app\api\[...path]\route.ts:11:61)
+  302 |     const raw = new sqlite.DatabaseSync(path.join(DATA_DIR, "dcou.db"))
+  303 |     raw.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = ...
+> 304 |     raw.exec(schema)
+      |         ^
+  305 |     const d = new Db(raw)
+  306 |     if (!d.get("SELECT 1 FROM users LIMIT 1")) {
+  307 |       // Base neuve : jeu de démonstration uniquement hors production ou sur demande expl... {
+  code: 'ERR_SQLITE_ERROR',
+  errcode: 1,
+  errstr: 'SQL logic error'
+}
+[api] POST /auth/login Error: no such column: user_id
+    at db (lib\server\db.ts:304:9)
+    at handle (lib\server\http.ts:147:17)
+    at handler (app\api\[...path]\route.ts:11:61)
+  302 |     const raw = new sqlite.DatabaseSync(path.join(DATA_DIR, "dcou.db"))
+  303 |     raw.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = ...
+> 304 |     raw.exec(schema)
+      |         ^
+  305 |     const d = new Db(raw)
+  306 |     if (!d.get("SELECT 1 FROM users LIMIT 1")) {
+  307 |       // Base neuve : jeu de démonstration uniquement hors production ou sur demande expl... {
+  code: 'ERR_SQLITE_ERROR',
+  errcode: 1,
+  errstr: 'SQL logic error'
+}
+[api] POST /auth/login Error: no such column: user_id
+    at db (lib\server\db.ts:304:9)
+    at handle (lib\server\http.ts:147:17)
+    at handler (app\api\[...path]\route.ts:11:61)
+  302 |     const raw = new sqlite.DatabaseSync(path.join(DATA_DIR, "dcou.db"))
+  303 |     raw.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = ...
+> 304 |     raw.exec(schema)
+      |         ^
+  305 |     const d = new Db(raw)
+  306 |     if (!d.get("SELECT 1 FROM users LIMIT 1")) {
+  307 |       // Base neuve : jeu de démonstration uniquement hors production ou sur demande expl... {
+  code: 'ERR_SQLITE_ERROR',
+  errcode: 1,
+  errstr: 'SQL logic error'
+}
+[browser] Detected `scroll-behavior: smooth` on the `<html>` element. To disable smooth scrolling during route transitions, add `data-scroll-behavior="smooth"` to your <html> element. Learn more: https://nextjs.org/docs/messages/missing-data-scroll-behavior
+[browser] Detected `scroll-behavior: smooth` on the `<html>` element. To disable smooth scrolling during route transitions, add `data-scroll-behavior="smooth"` to your <html> element. Learn more: https://nextjs.org/docs/messages/missing-data-scroll-behavior
+[browser] Detected `scroll-behavior: smooth` on the `<html>` element. To disable smooth scrolling during route transitions, add `data-scroll-behavior="smooth"` to your <html> element. Learn more: https://nextjs.org/docs/messages/missing-data-scroll-behavior
+[browser] Detected `scroll-behavior: smooth` on the `<html>` element. To disable smooth scrolling during route transitions, add `data-scroll-behavior="smooth"` to your <html> element. Learn more: https://nextjs.org/docs/messages/missing-data-scroll-behavior
+[browser] Detected `scroll-behavior: smooth` on the `<html>` element. To disable smooth scrolling during route transitions, add `data-scroll-behavior="smooth"` to your <html> element. Learn more: https://nextjs.org/docs/messages/missing-data-scroll-behavior
+[browser] Detected `scroll-behavior: smooth` on the `<html>` element. To disable smooth scrolling during route transitions, add `data-scroll-behavior="smooth"` to your <html> element. Learn more: https://nextjs.org/docs/messages/missing-data-scroll-behavior
+[browser] Detected `scroll-behavior: smooth` on the `<html>` element. To disable smooth scrolling during route transitions, add `data-scroll-behavior="smooth"` to your <html> element. Learn more: https://nextjs.org/docs/messages/missing-data-scroll-behavior
+[browser] Detected `scroll-behavior: smooth` on the `<html>` element. To disable smooth scrolling during route transitions, add `data-scroll-behavior="smooth"` to your <html> element. Learn more: https://nextjs.org/docs/messages/missing-data-scroll-behavior

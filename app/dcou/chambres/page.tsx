@@ -1,70 +1,116 @@
-import { Badge } from "@/components/ui/badge"
+"use client"
+
+import { useMemo, useState } from "react"
+import Link from "next/link"
 import { Progress } from "@/components/ui/progress"
 import { DcouShell } from "@/components/dcou-shell"
-import { citesDetail, chambresRegistre } from "@/lib/mock-data"
-import { Building2, DoorOpen, Wrench, Users } from "lucide-react"
+import { useCampagne, useChambres, useSession } from "@/lib/client/stores"
+import { errorMessage } from "@/lib/client/api"
+import { Building2, DoorOpen, Wrench, Users, Plus, Trash2, Search, Phone } from "lucide-react"
+import { CampusCanvas3D, type BuildingData } from "@/components/three/campus-canvas"
+import { StatKpiCard } from "@/components/shared/stat-kpi-card"
+import { StatusBadge } from "@/components/shared/status-badge"
+import { AvatarInitials } from "@/components/shared/avatar-initials"
+import { ModalDialog } from "@/components/shared/modal-dialog"
+import { ActionNotification } from "@/components/shared/action-notification"
+import { EmptyState } from "@/components/shared/empty-state"
+import { Field, inputClass, PrimaryButton } from "@/components/shared/form"
+import { INSTRUCTION, type ChambreItem } from "@/lib/types"
 
-const statutStyles: Record<string, string> = {
-  Disponible: "bg-primary text-primary-foreground",
-  Complète: "bg-secondary text-secondary-foreground",
-  Maintenance: "bg-destructive/10 text-destructive",
-}
+const PAR_PAGE = 30
 
 export default function ChambresPage() {
-  const totalChambres = citesDetail.reduce((s, c) => s + c.total, 0)
-  const totalOccupe = citesDetail.reduce((s, c) => s + c.occupe, 0)
+  const { batiments, chambres, creer, modifier, supprimer, liberer } = useChambres()
+  const { user } = useSession()
+  const maquette = useCampagne()?.maquette3d
+  // Le concierge consulte son bâtiment ; le registre n'est modifiable que par l'administration.
+  const gere = !!user && INSTRUCTION.includes(user.role)
+  const residents = chambres.flatMap((c) => c.occupants.map((o) => ({ ...o, chambre: c.numero, bloc: c.bloc })))
+  const [selectedBuilding, setSelectedBuilding] = useState<BuildingData | null>(null)
+  const [filtreBatiment, setFiltreBatiment] = useState("Tous")
+  const [filtreStatut, setFiltreStatut] = useState("Tous")
+  const [recherche, setRecherche] = useState("")
+  const [limite, setLimite] = useState(PAR_PAGE)
+  const [detail, setDetail] = useState<string | null>(null)
+  const [creation, setCreation] = useState(false)
+  const [nouvelle, setNouvelle] = useState({ batiment: "", bloc: "Niveau 1", numero: "", capacite: 2 })
+  const [retour, setRetour] = useState<{ type: "success" | "error"; message: string } | null>(null)
+
+  const total = batiments.reduce((s, b) => s + b.total, 0)
+  const occupe = batiments.reduce((s, b) => s + b.occupe, 0)
+  const enMaintenance = chambres.filter((c) => c.statut === "Maintenance").length
+
+  const cites = useMemo(() => {
+    const map = new Map<string, typeof batiments>()
+    batiments.forEach((b) => map.set(b.cite, [...(map.get(b.cite) ?? []), b]))
+    return [...map.entries()]
+  }, [batiments])
+
+  // Un clic sur un bâtiment de la maquette 3D filtre le registre.
+  const batimentActif = selectedBuilding?.code ?? filtreBatiment
+  const filtrees = chambres.filter(
+    (c) =>
+      (batimentActif === "Tous" || c.batiment === batimentActif) &&
+      (filtreStatut === "Tous" || c.statut === filtreStatut) &&
+      (!recherche || c.numero.toLowerCase().includes(recherche.toLowerCase())),
+  )
+  const ouverte: ChambreItem | undefined = chambres.find((c) => c.numero === detail)
+
+  const agir = async (action: () => Promise<unknown>, succes: string) => {
+    try {
+      await action()
+      setRetour({ type: "success", message: succes })
+    } catch (e) {
+      setRetour({ type: "error", message: errorMessage(e) })
+    }
+  }
 
   return (
-    <DcouShell title="Cités & chambres" subtitle="Registre numérique du parc d'hébergement">
-      {/* Synthèse */}
+    <DcouShell
+      title={gere ? "Cités & chambres" : (batiments[0]?.nom ?? "Mon bâtiment")}
+      subtitle={gere ? "Registre numérique du parc d'hébergement · Cartographie 3D" : `${batiments[0]?.cite ?? ""} · chambres et résidents`}
+    >
+      {gere && maquette && (
+        <CampusCanvas3D
+          registre={batiments}
+          selectedCode={selectedBuilding?.code}
+          onSelectBuilding={(b) => {
+            setSelectedBuilding(b)
+            setLimite(PAR_PAGE)
+          }}
+        />
+      )}
+
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
-        <div className="rounded-3xl border border-border bg-card p-4 lg:p-5">
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <Building2 className="h-4 w-4" strokeWidth={1.75} />
-            <p className="text-xs">Cités</p>
-          </div>
-          <p className="mt-2 text-2xl font-semibold tracking-tight lg:text-3xl">{citesDetail.length}</p>
-        </div>
-        <div className="rounded-3xl border border-border bg-card p-4 lg:p-5">
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <DoorOpen className="h-4 w-4" strokeWidth={1.75} />
-            <p className="text-xs">Lits totaux</p>
-          </div>
-          <p className="mt-2 text-2xl font-semibold tracking-tight lg:text-3xl">
-            {totalChambres.toLocaleString("fr-FR")}
-          </p>
-        </div>
-        <div className="rounded-3xl border border-border bg-card p-4 lg:p-5">
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <Users className="h-4 w-4" strokeWidth={1.75} />
-            <p className="text-xs">Occupés</p>
-          </div>
-          <p className="mt-2 text-2xl font-semibold tracking-tight lg:text-3xl">
-            {totalOccupe.toLocaleString("fr-FR")}
-          </p>
-        </div>
-        <div className="rounded-3xl border border-border bg-card p-4 lg:p-5">
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <Wrench className="h-4 w-4" strokeWidth={1.75} />
-            <p className="text-xs">Disponibles</p>
-          </div>
-          <p className="mt-2 text-2xl font-semibold tracking-tight lg:text-3xl">
-            {(totalChambres - totalOccupe).toLocaleString("fr-FR")}
-          </p>
-        </div>
+        {gere ? (
+          <StatKpiCard label="Bâtiments" valeur={batiments.length} icon={Building2} description={`${cites.length} cités`} />
+        ) : (
+          <StatKpiCard label="Chambres" valeur={chambres.length} icon={Building2} description={batiments[0]?.type ? `Type ${batiments[0].type.toLowerCase()}` : undefined} />
+        )}
+        <StatKpiCard label="Lits totaux" valeur={total.toLocaleString("fr-FR")} icon={DoorOpen} unite="places" />
+        <StatKpiCard
+          label="Lits occupés"
+          valeur={occupe.toLocaleString("fr-FR")}
+          icon={Users}
+          evolution={total ? `${Math.round((occupe / total) * 100)}% taux global` : undefined}
+          tendance="up"
+        />
+        <StatKpiCard label="Chambres en maintenance" valeur={enMaintenance} icon={Wrench} />
       </section>
 
       {/* Détail par cité */}
-      <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        {citesDetail.map((c) => {
-          const pct = Math.round((c.occupe / c.total) * 100)
+      <section hidden={!gere} className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {cites.map(([cite, bats]) => {
+          const t = bats.reduce((s, b) => s + b.total, 0)
+          const o = bats.reduce((s, b) => s + b.occupe, 0)
+          const pct = t ? Math.round((o / t) * 100) : 0
           return (
-            <div key={c.nom} className="flex flex-col gap-4 rounded-3xl border border-border bg-card p-5">
+            <div key={cite} className="flex flex-col gap-4 rounded-3xl border border-border bg-card p-5">
               <div className="flex items-start justify-between">
                 <div>
-                  <h3 className="text-sm font-semibold tracking-tight">{c.nom}</h3>
+                  <h3 className="text-sm font-semibold tracking-tight">{cite}</h3>
                   <p className="text-xs text-muted-foreground">
-                    {c.occupe}/{c.total} lits · {pct}%
+                    {o}/{t} lits · {pct}%
                   </p>
                 </div>
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-secondary text-secondary-foreground">
@@ -73,84 +119,341 @@ export default function ChambresPage() {
               </div>
               <Progress value={pct} className="h-2" />
               <div className="flex flex-col gap-2">
-                {c.blocs.map((b) => {
-                  const bp = Math.round((b.occupe / b.total) * 100)
-                  return (
-                    <div key={b.bloc} className="flex items-center justify-between text-xs">
-                      <span className="text-muted-foreground">{b.bloc}</span>
-                      <span className="font-medium">
-                        {b.occupe}/{b.total} · {bp}%
-                      </span>
-                    </div>
-                  )
-                })}
+                {bats.map((b) => (
+                  <button
+                    key={b.code}
+                    onClick={() => {
+                      setSelectedBuilding(null)
+                      setFiltreBatiment(b.code)
+                    }}
+                    className="flex items-center justify-between rounded-lg px-1 text-left text-xs transition-colors hover:bg-accent"
+                  >
+                    <span className="text-muted-foreground">
+                      {b.nom} · {b.type} · {b.concierge}
+                    </span>
+                    <span className="font-medium">
+                      {b.occupe}/{b.total}
+                    </span>
+                  </button>
+                ))}
               </div>
             </div>
           )
         })}
       </section>
 
+      {retour && <ActionNotification type={retour.type} message={retour.message} onDismiss={() => setRetour(null)} />}
+
+      {/* Résidents du bâtiment — vue concierge */}
+      {!gere && (
+        <section className="flex flex-col gap-3">
+          <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+            Résidents ({residents.length})
+          </h3>
+          {residents.length === 0 ? (
+            <EmptyState icon={Users} title="Aucun résident" description="Aucune chambre de ce bâtiment n'est encore attribuée." />
+          ) : (
+            <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+              {residents.map((r) => (
+                <li key={r.dossier} className="flex items-center gap-3 rounded-2xl border border-border bg-card p-3">
+                  <AvatarInitials initials={r.nom.split(" ").map((x) => x[0]).join("")} photoId={r.photoId} name={r.nom} size="md" />
+                  <div className="flex h-10 w-14 shrink-0 items-center justify-center rounded-xl bg-secondary text-xs font-semibold">
+                    {r.chambre}
+                  </div>
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-sm font-medium leading-tight">{r.nom}</span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {r.matricule} · {r.bloc}
+                    </span>
+                    {r.telephone && (
+                      <a href={`tel:${r.telephone.replace(/\s/g, "")}`} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+                        <Phone className="h-3 w-3" strokeWidth={1.75} />
+                        {r.telephone}
+                      </a>
+                    )}
+                  </div>
+                  <StatusBadge status={r.aJour ? "Loyer soldé" : "Solde restant"} size="sm" />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
       {/* Registre des chambres */}
       <section className="flex flex-col gap-3">
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-          Registre des chambres
-        </h3>
-
-        {/* Tableau — desktop */}
-        <div className="hidden overflow-hidden rounded-3xl border border-border bg-card lg:block">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border text-left text-xs uppercase tracking-wider text-muted-foreground">
-                <th className="px-5 py-3 font-medium">Chambre</th>
-                <th className="px-5 py-3 font-medium">Cité</th>
-                <th className="px-5 py-3 font-medium">Bloc</th>
-                <th className="px-5 py-3 font-medium">Occupation</th>
-                <th className="px-5 py-3 font-medium">Statut</th>
-              </tr>
-            </thead>
-            <tbody>
-              {chambresRegistre.map((ch) => (
-                <tr key={ch.numero} className="border-b border-border last:border-0 transition-colors hover:bg-accent">
-                  <td className="px-5 py-3 font-medium">{ch.numero}</td>
-                  <td className="px-5 py-3">{ch.cite}</td>
-                  <td className="px-5 py-3 text-muted-foreground">{ch.bloc}</td>
-                  <td className="px-5 py-3 text-muted-foreground">
-                    {ch.occupee}/{ch.capacite} lits
-                  </td>
-                  <td className="px-5 py-3">
-                    <Badge className={`border-0 text-xs hover:opacity-100 ${statutStyles[ch.statut]}`}>
-                      {ch.statut}
-                    </Badge>
-                  </td>
-                </tr>
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+            Registre des chambres ({filtrees.length})
+          </h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 rounded-full border border-border bg-card px-3 py-2">
+              <Search className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
+              <input
+                value={recherche}
+                onChange={(e) => setRecherche(e.target.value)}
+                placeholder="N° de chambre"
+                aria-label="Rechercher une chambre"
+                className="w-28 bg-transparent text-sm outline-none"
+              />
+            </div>
+            <select
+              hidden={!gere}
+              value={batimentActif}
+              onChange={(e) => {
+                setSelectedBuilding(null)
+                setFiltreBatiment(e.target.value)
+                setLimite(PAR_PAGE)
+              }}
+              aria-label="Filtrer par bâtiment"
+              className="rounded-full border border-border bg-card px-3 py-2 text-sm outline-none"
+            >
+              <option>Tous</option>
+              {batiments.map((b) => (
+                <option key={b.code} value={b.code}>
+                  {b.nom}
+                </option>
               ))}
-            </tbody>
-          </table>
+            </select>
+            <select
+              value={filtreStatut}
+              onChange={(e) => setFiltreStatut(e.target.value)}
+              aria-label="Filtrer par statut"
+              className="rounded-full border border-border bg-card px-3 py-2 text-sm outline-none"
+            >
+              {["Tous", "Disponible", "Complète", "Maintenance"].map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+            <PrimaryButton
+              hidden={!gere}
+              onClick={() => {
+                setNouvelle({ ...nouvelle, batiment: batiments[0]?.code ?? "" })
+                setCreation(true)
+              }}
+            >
+              <Plus className="h-4 w-4" strokeWidth={2} />
+              Chambre
+            </PrimaryButton>
+          </div>
         </div>
 
-        {/* Cartes — mobile */}
-        <ul className="flex flex-col gap-2 lg:hidden">
-          {chambresRegistre.map((ch) => (
-            <li
-              key={ch.numero}
-              className="flex items-center gap-3 rounded-2xl border border-border bg-card p-3"
-            >
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-xs font-semibold text-secondary-foreground">
-                {ch.numero.split("-")[0]}
-              </div>
-              <div className="flex flex-1 flex-col">
-                <span className="text-sm font-medium leading-tight">Chambre {ch.numero}</span>
-                <span className="text-xs text-muted-foreground">
-                  {ch.cite} · {ch.bloc} · {ch.occupee}/{ch.capacite}
-                </span>
-              </div>
-              <Badge className={`shrink-0 border-0 text-xs hover:opacity-100 ${statutStyles[ch.statut]}`}>
-                {ch.statut}
-              </Badge>
-            </li>
-          ))}
-        </ul>
+        {filtrees.length === 0 ? (
+          <EmptyState title="Aucune chambre" description="Aucune chambre ne correspond à ces filtres." />
+        ) : (
+          <div className="overflow-hidden rounded-3xl border border-border bg-card">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border text-left text-xs uppercase tracking-wider text-muted-foreground">
+                  <th className="px-4 py-3 font-medium lg:px-5">Chambre</th>
+                  <th className="hidden px-5 py-3 font-medium lg:table-cell">Cité</th>
+                  <th className="hidden px-5 py-3 font-medium sm:table-cell">Niveau</th>
+                  <th className="px-4 py-3 font-medium lg:px-5">Occupation</th>
+                  <th className="px-4 py-3 font-medium lg:px-5">Statut</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtrees.slice(0, limite).map((ch) => (
+                  <tr
+                    key={ch.numero}
+                    onClick={() => setDetail(ch.numero)}
+                    className="cursor-pointer border-b border-border transition-colors last:border-0 hover:bg-accent"
+                  >
+                    <td className="px-4 py-3 font-medium lg:px-5">{ch.numero}</td>
+                    <td className="hidden px-5 py-3 lg:table-cell">{ch.cite}</td>
+                    <td className="hidden px-5 py-3 text-muted-foreground sm:table-cell">{ch.bloc}</td>
+                    <td className="px-4 py-3 text-muted-foreground lg:px-5">
+                      {ch.occupee}/{ch.capacite} lits
+                    </td>
+                    <td className="px-4 py-3 lg:px-5">
+                      <StatusBadge status={ch.statut} size="sm" showIcon />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {filtrees.length > limite && (
+          <button
+            onClick={() => setLimite(limite + PAR_PAGE)}
+            className="rounded-2xl bg-secondary px-4 py-3 text-sm font-medium transition-colors hover:bg-accent"
+          >
+            Afficher plus ({filtrees.length - limite} restantes)
+          </button>
+        )}
       </section>
+
+      {/* Fiche chambre */}
+      <ModalDialog
+        isOpen={!!ouverte}
+        onClose={() => setDetail(null)}
+        title={`Chambre ${ouverte?.numero ?? ""}`}
+        subtitle={ouverte ? `${ouverte.cite} · Bâtiment ${ouverte.batiment} · ${ouverte.bloc} · ${ouverte.type}` : ""}
+      >
+        {ouverte && (
+          <div className="flex flex-col gap-4 py-1">
+            <div className="flex items-center justify-between">
+              <StatusBadge status={ouverte.statut} showIcon />
+              <span className="text-sm text-muted-foreground">
+                {ouverte.occupee}/{ouverte.capacite} lits occupés
+              </span>
+            </div>
+
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Occupants</p>
+              {ouverte.occupants.length === 0 ? (
+                <p className="mt-2 text-sm text-muted-foreground">Chambre vide.</p>
+              ) : (
+                <ul className="mt-2 flex flex-col gap-2">
+                  {ouverte.occupants.map((o) => (
+                    <li key={o.dossier} className="flex items-center justify-between gap-2 rounded-xl bg-secondary px-3 py-2">
+                      {gere ? (
+                        <Link href={`/dcou/dossiers/${o.dossier}`} className="text-sm font-medium hover:underline">
+                          {o.nom}
+                          <span className="ml-2 text-xs font-normal text-muted-foreground">{o.dossier}</span>
+                        </Link>
+                      ) : (
+                        <span className="flex flex-col text-sm font-medium">
+                          {o.nom}
+                          <span className="text-xs font-normal text-muted-foreground">
+                            {o.matricule}
+                            {o.telephone ? ` · ${o.telephone}` : ""} · {o.aJour ? "loyer soldé" : "solde restant"}
+                          </span>
+                        </span>
+                      )}
+                      <button
+                        hidden={!gere}
+                        onClick={() => {
+                          if (window.confirm(`Libérer la place de ${o.nom} dans la chambre ${ouverte.numero} ?`))
+                            void agir(() => liberer(o.dossier), `Place de ${o.nom} libérée.`)
+                        }}
+                        className="rounded-full border border-border px-3 py-1 text-xs font-medium hover:bg-accent"
+                      >
+                        Libérer
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {!gere && (
+              <p className="rounded-xl bg-secondary px-3 py-2 text-xs text-muted-foreground">
+                Une anomalie dans cette chambre ? Signalez-la depuis « Pannes & maintenance » : l&apos;administration décidera
+                d&apos;une mise en maintenance.
+              </p>
+            )}
+            <Field label="Capacité (lits)" className={gere ? "" : "hidden"}>
+              <select
+                value={ouverte.capacite}
+                onChange={(e) =>
+                  agir(() => modifier(ouverte.numero, { capacite: Number(e.target.value) }), "Capacité mise à jour.")
+                }
+                className={inputClass}
+              >
+                {[1, 2, 3, 4].map((n) => (
+                  <option key={n} value={n} disabled={n < ouverte.occupee}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </Field>
+
+            <div className={gere ? "flex flex-wrap gap-2" : "hidden"}>
+              <button
+                onClick={() =>
+                  agir(
+                    () => modifier(ouverte.numero, { maintenance: ouverte.statut !== "Maintenance" }),
+                    ouverte.statut === "Maintenance" ? "Chambre remise en service." : "Chambre placée en maintenance.",
+                  )
+                }
+                className="flex flex-1 items-center justify-center gap-2 rounded-full border border-border px-4 py-2.5 text-sm font-medium hover:bg-accent"
+              >
+                <Wrench className="h-4 w-4" strokeWidth={1.75} />
+                {ouverte.statut === "Maintenance" ? "Remettre en service" : "Mettre en maintenance"}
+              </button>
+              <button
+                disabled={ouverte.occupee > 0}
+                title={ouverte.occupee > 0 ? "Impossible : chambre occupée" : undefined}
+                onClick={() => {
+                  if (window.confirm(`Supprimer définitivement la chambre ${ouverte.numero} du registre ?`)) {
+                    setDetail(null)
+                    void agir(() => supprimer(ouverte.numero), `Chambre ${ouverte.numero} supprimée.`)
+                  }
+                }}
+                className="flex items-center justify-center gap-2 rounded-full border border-destructive/30 px-4 py-2.5 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+                Supprimer
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalDialog>
+
+      {/* Création */}
+      <ModalDialog isOpen={creation} onClose={() => setCreation(false)} title="Ajouter une chambre au registre">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            setCreation(false)
+            void agir(() => creer(nouvelle), `Chambre ${nouvelle.numero} ajoutée.`)
+          }}
+          className="flex flex-col gap-3 py-1"
+        >
+          <Field label="Bâtiment">
+            <select
+              value={nouvelle.batiment}
+              onChange={(e) => setNouvelle({ ...nouvelle, batiment: e.target.value })}
+              className={inputClass}
+            >
+              {batiments.map((b) => (
+                <option key={b.code} value={b.code}>
+                  {b.nom} — {b.cite}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Niveau">
+              <select
+                value={nouvelle.bloc}
+                onChange={(e) => setNouvelle({ ...nouvelle, bloc: e.target.value })}
+                className={inputClass}
+              >
+                {["Rez-de-chaussée", "Niveau 1", "Niveau 2", "Niveau 3"].map((n) => (
+                  <option key={n}>{n}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Capacité">
+              <input
+                type="number"
+                min={1}
+                max={4}
+                value={nouvelle.capacite}
+                onChange={(e) => setNouvelle({ ...nouvelle, capacite: Number(e.target.value) })}
+                className={inputClass}
+              />
+            </Field>
+          </div>
+          <Field label="Numéro de chambre">
+            <input
+              required
+              value={nouvelle.numero}
+              onChange={(e) => setNouvelle({ ...nouvelle, numero: e.target.value.toUpperCase() })}
+              placeholder={`${nouvelle.batiment || "A"}-120`}
+              pattern="[A-Z]-\d{3}"
+              title="Format : lettre du bâtiment, tiret, trois chiffres (ex. A-120)"
+              className={inputClass}
+            />
+          </Field>
+          <PrimaryButton type="submit" className="mt-2">
+            Ajouter la chambre
+          </PrimaryButton>
+        </form>
+      </ModalDialog>
     </DcouShell>
   )
 }

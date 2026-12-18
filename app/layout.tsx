@@ -1,17 +1,18 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
-import { Geist, Geist_Mono } from 'next/font/google'
+import { EB_Garamond, Geist, Geist_Mono } from 'next/font/google'
 import './globals.css'
 
 const geistSans = Geist({ variable: '--font-geist-sans', subsets: ['latin'] })
+const garamond = EB_Garamond({ variable: '--font-garamond', subsets: ['latin'], style: ['normal', 'italic'] })
 const geistMono = Geist_Mono({
   variable: '--font-geist-mono',
   subsets: ['latin'],
 })
 
 export const metadata: Metadata = {
-  title: 'DCOU Digital Platform — UY1',
-  description: 'Prototype de numérisation de la gestion des cités universitaires de l\'Université de Yaoundé I',
+  title: 'Cités universitaires UY1 — Logement étudiant',
+  description: 'Demander une chambre en cité universitaire à l\'Université de Yaoundé I, suivre son dossier et payer son loyer en ligne.',
   generator: 'v0.app',
   icons: {
     icon: [
@@ -36,7 +37,7 @@ export const viewport: Viewport = {
   colorScheme: 'light dark',
   themeColor: [
     { media: '(prefers-color-scheme: light)', color: 'white' },
-    { media: '(prefers-color-scheme: dark)', color: 'black' },
+    { media: '(prefers-color-scheme: dark)', color: '#0d0d0d' },
   ],
 }
 
@@ -46,10 +47,10 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="fr" className={`${geistSans.variable} ${geistMono.variable} bg-background`}>
+    <html lang="fr" className={`${geistSans.variable} ${geistMono.variable} ${garamond.variable} bg-background`}>
       <body className="font-sans antialiased">
         {children}
-        {process.env.NODE_ENV === 'production' && <Analytics />}
+        {process.env.VERCEL === '1' && <Analytics />}
       </body>
     </html>
   )
