@@ -1,6 +1,6 @@
 import crypto from "node:crypto"
 import type { Db } from "./db"
-import { hashPassword } from "./http"
+import { hashPassword, verifyPassword } from "./http"
 import { calculateDynamicScore } from "../scoring"
 import { ETABLISSEMENTS_UY1, type FicheLogementData } from "../types"
 import {
@@ -256,6 +256,55 @@ export function initialiserProduction(d: Db) {
     "INSERT INTO audit_log (acteur, action, detail) VALUES ('Système', 'Base initialisée', ?)",
     `Compte administrateur ${email} créé ; campagne ${settings.campagne.annee} fermée en attente de configuration`,
   )
+}
+
+/**
+ * Aligne le compte administrateur sur `DCOU_ADMIN_EMAIL` / `DCOU_ADMIN_PASSWORD`.
+ * Appelé même si la base contient déjà des données : en production, ces variables
+ * restent la source de vérité au démarrage.
+ */
+export function assurerAdmin(d: Db) {
+  const email = process.env.DCOU_ADMIN_EMAIL?.trim().toLowerCase()
+  const mdp = process.env.DCOU_ADMIN_PASSWORD
+  if (!email && !mdp) return
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+    throw new Error("DCOU_ADMIN_EMAIL doit être une adresse email valide.")
+  if (!mdp || mdp.length < 8)
+    throw new Error("DCOU_ADMIN_PASSWORD doit contenir au moins 8 caractères.")
+
+  const existant = d.get("SELECT * FROM users WHERE email = ?", email)
+  if (existant) {
+    if (existant.role !== "ADMIN")
+      throw new Error(`DCOU_ADMIN_EMAIL appartient déjà à un compte ${existant.role} : utilisez une autre adresse.`)
+    const motDePasseChange = !verifyPassword(mdp, existant.password_hash)
+    if (motDePasseChange || !existant.actif)
+      d.tx(() => {
+        d.run(
+          "UPDATE users SET password_hash = ?, actif = 1 WHERE id = ?",
+          motDePasseChange ? hashPassword(mdp) : existant.password_hash,
+          existant.id,
+        )
+        d.run(
+          "INSERT INTO audit_log (acteur, action, detail) VALUES ('Système', 'Compte administrateur synchronisé', ?)",
+          email,
+        )
+      })
+    return
+  }
+
+  d.tx(() => {
+    d.run(
+      "INSERT INTO users (role, nom, prenom, email, password_hash) VALUES ('ADMIN', ?, ?, ?, ?)",
+      process.env.DCOU_ADMIN_NOM?.trim() || "Admin",
+      process.env.DCOU_ADMIN_PRENOM?.trim() || "DCOU",
+      email,
+      hashPassword(mdp),
+    )
+    d.run(
+      "INSERT INTO audit_log (acteur, action, detail) VALUES ('Système', 'Compte administrateur créé', ?)",
+      `Compte ${email} créé depuis l'environnement`,
+    )
+  })
 }
 
 export function seed(d: Db) {

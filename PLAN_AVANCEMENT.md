@@ -156,6 +156,8 @@ Légende : `OK` fait · `EN COURS` en cours · `A FAIRE` à faire · `EXTERNE` n
 - **Fichiers** : chiffrés au repos (AES-256-GCM) ; en production, fournir `DCOU_FILE_ENCRYPTION_KEY` et un stockage objet privé.
 - **Documents signés** : `DCOU_DOCUMENT_SECRET` recommandé en production (sinon secret généré et conservé en base).
 - **Seed démo en production** : ne l'activer qu'avec `DCOU_SEED_DEMO=1` et un `DCOU_DEMO_PASSWORD` fort.
+- **Compte admin** : `DCOU_ADMIN_EMAIL`/`DCOU_ADMIN_PASSWORD` sont appliqués au démarrage même si la base existe déjà (création ou réalignement du mot de passe).
+- **Sessions sur réplique libSQL** : si une session n'est pas trouvée localement, la réplique se synchronise avant de renvoyer 401 ; cela évite les déconnexions après quelques secondes.
 
 ---
 

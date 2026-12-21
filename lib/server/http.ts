@@ -1,5 +1,5 @@
 import crypto from "node:crypto"
-import { db, type Db } from "./db"
+import { db, synchroniserBase, type Db } from "./db"
 import { log } from "./observability"
 import { STAFF_ROLES, type Role, type SessionUser } from "../types"
 
@@ -79,11 +79,16 @@ function readCookie(req: Request, name: string): string | undefined {
 function currentUser(d: Db, req: Request): { user: SessionUser | null; token?: string } {
   const token = readCookie(req, SESSION_COOKIE)
   if (!token) return { user: null }
-  const row = d.get(
-    `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
-     WHERE s.token = ? AND s.expires_at > datetime('now') AND u.actif = 1`,
-    token,
-  )
+  const lire = () =>
+    d.get(
+      `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+       WHERE s.token = ? AND s.expires_at > datetime('now') AND u.actif = 1`,
+      token,
+    )
+  let row = lire()
+  // Sur une réplique libSQL, une session créée par une autre instance peut ne pas
+  // être encore rapatriée : synchroniser puis relire avant de la déclarer invalide.
+  if (!row && synchroniserBase()) row = lire()
   return { user: row ? toSessionUser(row) : null, token }
 }
 

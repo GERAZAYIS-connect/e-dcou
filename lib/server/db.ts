@@ -3,7 +3,7 @@ import os from "node:os"
 import path from "node:path"
 import type { SQLInputValue } from "node:sqlite"
 import Database from "libsql"
-import { creerConcierges, creerMembresCommission, initialiserProduction, seed } from "./seed"
+import { assurerAdmin, creerConcierges, creerMembresCommission, initialiserProduction, seed } from "./seed"
 import { signerRecu, type RecuSignable } from "./signature"
 import { ELEMENTS_ETAT_DES_LIEUX, ETABLISSEMENTS_UY1 } from "../types"
 
@@ -361,8 +361,32 @@ export class Db {
 }
 
 // Une seule connexion par processus, y compris à travers les rechargements à chaud du mode dev.
-const g = globalThis as unknown as { __dcouDb?: Db; __dcouSchema?: number }
+const g = globalThis as unknown as {
+  __dcouDb?: Db
+  __dcouSchema?: number
+  __dcouSync?: () => void
+  __dcouSyncAt?: number
+  __dcouAdminFait?: boolean
+}
 const SCHEMA_VERSION = 10
+
+/**
+ * Force la synchronisation de la réplique libSQL avec la base distante.
+ * Sans objet en SQLite local. Renvoie false si rien n'a été synchronisé.
+ */
+export function synchroniserBase(forcer = false): boolean {
+  if (!g.__dcouSync) return false
+  const maintenant = Date.now()
+  if (!forcer && maintenant - (g.__dcouSyncAt ?? 0) < 1000) return false
+  try {
+    g.__dcouSync()
+    g.__dcouSyncAt = Date.now()
+    return true
+  } catch (e) {
+    console.error("[dcou] Synchronisation libSQL impossible", e)
+    return false
+  }
+}
 
 /** Met à niveau une base créée par une version antérieure ; les données existantes sont conservées. */
 function migrate(d: Db) {
@@ -451,19 +475,19 @@ function migrate(d: Db) {
  * les lectures sont locales et les écritures sont transmises à la base distante
  * persistante, ce qui rend les données durables même sur un serveur sans disque.
  */
-function ouvrirBase(chemin: string): { raw: RawDb; libsql: boolean } {
+function ouvrirBase(chemin: string): { raw: RawDb; libsql: boolean; sync?: () => void } {
   const syncUrl = process.env.DCOU_DATABASE_URL
   if (syncUrl || process.env.DCOU_DB_DRIVER === "libsql") {
     const options: Record<string, unknown> = {}
     if (syncUrl) {
       options.syncUrl = syncUrl
       if (process.env.DCOU_DATABASE_TOKEN) options.authToken = process.env.DCOU_DATABASE_TOKEN
-      if (process.env.DCOU_SYNC_PERIOD) options.syncPeriod = Number(process.env.DCOU_SYNC_PERIOD)
+      options.syncPeriod = Number(process.env.DCOU_SYNC_PERIOD ?? 5)
     }
     const base = new Database(chemin, options as never)
     // Première synchronisation avant toute lecture : la réplique locale part de la base distante.
     if (syncUrl) base.sync()
-    return { raw: base as unknown as RawDb, libsql: true }
+    return { raw: base as unknown as RawDb, libsql: true, sync: syncUrl ? () => base.sync() : undefined }
   }
   const raw = new sqlite.DatabaseSync(chemin)
   return { raw: raw as unknown as RawDb, libsql: false }
@@ -477,7 +501,8 @@ export function db(): Db {
       // Dossier déjà résolu comme inscriptible : ne pas empêcher l'ouverture de la base.
       console.warn(`[dcou] Création de ${UPLOAD_DIR} impossible :`, e)
     }
-    const { raw, libsql } = ouvrirBase(path.join(DATA_DIR, "dcou.db"))
+    const { raw, libsql, sync } = ouvrirBase(path.join(DATA_DIR, "dcou.db"))
+    g.__dcouSync = sync
     raw.exec(
       libsql
         ? "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;"
@@ -496,6 +521,12 @@ export function db(): Db {
   if (g.__dcouSchema !== SCHEMA_VERSION) {
     migrate(g.__dcouDb)
     g.__dcouSchema = SCHEMA_VERSION
+  }
+  // Les identifiants admin de l'environnement sont la source de vérité au démarrage :
+  // ils créent le compte s'il manque ou réalignent son mot de passe.
+  if (!g.__dcouAdminFait && (process.env.DCOU_ADMIN_EMAIL || process.env.DCOU_ADMIN_PASSWORD)) {
+    assurerAdmin(g.__dcouDb)
+    g.__dcouAdminFait = true
   }
   return g.__dcouDb
 }
