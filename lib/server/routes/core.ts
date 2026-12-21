@@ -110,6 +110,7 @@ export async function enregistrerFichier(c: Ctx, file: unknown): Promise<{ id: s
   if (type.magic && !type.magic.every((b, i) => data[i] === b)) fail(400, "Le contenu du fichier ne correspond pas à son extension.")
 
   const id = crypto.randomUUID()
+  fs.mkdirSync(UPLOAD_DIR, { recursive: true })
   fs.writeFileSync(path.join(UPLOAD_DIR, id + ext), data)
   const nom = path.basename(file.name).slice(0, 120)
   c.db.run("INSERT INTO files (id, nom, mime, taille, chemin, owner_id) VALUES (?, ?, ?, ?, ?, ?)", id, nom, type.mime, file.size, id + ext, c.user.id)

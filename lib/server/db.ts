@@ -1,4 +1,5 @@
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import type { DatabaseSync, SQLInputValue } from "node:sqlite"
 import { creerConcierges, creerMembresCommission, initialiserProduction, seed } from "./seed"
@@ -8,7 +9,38 @@ import { ETABLISSEMENTS_UY1 } from "../types"
 // On passe par getBuiltinModule pour que le bundler ne tente pas de le résoudre.
 const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite")
 
-export const DATA_DIR = process.env.DCOU_DATA_DIR ?? path.join(process.cwd(), "data")
+/** Vrai si le dossier peut être créé et si l'on peut y écrire (sonde write). */
+function inscriptible(dir: string): boolean {
+  try {
+    fs.mkdirSync(dir, { recursive: true })
+    fs.accessSync(dir, fs.constants.W_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Dossier de données persistant localement, mais éphémère sur les environnements
+ * en lecture seule (Vercel serverless : `/var/task` est en EROFS, seul `/tmp` est
+ * inscriptible). Sans persistance externe (PostgreSQL/Turso + stockage objet),
+ * les données Vercel sont recréées à froid : définir alors DCOU_SEED_DEMO=1 et
+ * DCOU_DEMO_PASSWORD, ou DCOU_ADMIN_EMAIL/DCOU_ADMIN_PASSWORD.
+ */
+function resoudreDataDir(): string {
+  const fallback = path.join(os.tmpdir(), "dcou-data")
+  const explicite = process.env.DCOU_DATA_DIR
+  if (explicite) {
+    if (inscriptible(explicite)) return explicite
+    console.warn(`[dcou] DCOU_DATA_DIR=${explicite} non inscriptible, repli sur ${fallback}`)
+    return fallback
+  }
+  if (process.env.VERCEL || process.env.VERCEL_ENV) return fallback
+  const local = path.join(process.cwd(), "data")
+  return inscriptible(local) ? local : fallback
+}
+
+export const DATA_DIR = resoudreDataDir()
 export const UPLOAD_DIR = path.join(DATA_DIR, "uploads")
 
 const schema = `
@@ -297,7 +329,12 @@ function migrate(d: Db) {
 
 export function db(): Db {
   if (!g.__dcouDb) {
-    fs.mkdirSync(UPLOAD_DIR, { recursive: true })
+    try {
+      fs.mkdirSync(UPLOAD_DIR, { recursive: true })
+    } catch (e) {
+      // Dossier déjà résolu comme inscriptible : ne pas empêcher l'ouverture de la base.
+      console.warn(`[dcou] Création de ${UPLOAD_DIR} impossible :`, e)
+    }
     const raw = new sqlite.DatabaseSync(path.join(DATA_DIR, "dcou.db"))
     raw.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;")
     raw.exec(schema)
