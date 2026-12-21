@@ -1,7 +1,8 @@
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import type { DatabaseSync, SQLInputValue } from "node:sqlite"
+import type { SQLInputValue } from "node:sqlite"
+import Database from "libsql"
 import { creerConcierges, creerMembresCommission, initialiserProduction, seed } from "./seed"
 import { signerRecu, type RecuSignable } from "./signature"
 import { ELEMENTS_ETAT_DES_LIEUX, ETABLISSEMENTS_UY1 } from "../types"
@@ -22,10 +23,11 @@ function inscriptible(dir: string): boolean {
 }
 
 /**
- * Dossier de données persistant localement, mais éphémère sur les environnements
- * en lecture seule (Vercel serverless : `/var/task` est en EROFS, seul `/tmp` est
- * inscriptible). Sans persistance externe (PostgreSQL/Turso + stockage objet),
- * les données Vercel sont recréées à froid : définir alors DCOU_SEED_DEMO=1 et
+ * Dossier local de la base. Sur un environnement en lecture seule (Vercel
+ * serverless : `/var/task` est en EROFS), on utilise `/tmp`. Si
+ * `DCOU_DATABASE_URL` est défini, ce dossier ne contient que la réplique libSQL :
+ * les écritures partent vers la base distante persistante. Sans base distante,
+ * les données Vercel sont éphémères : définir DCOU_SEED_DEMO=1 et
  * DCOU_DEMO_PASSWORD, ou DCOU_ADMIN_EMAIL/DCOU_ADMIN_PASSWORD.
  */
 function resoudreDataDir(): string {
@@ -62,6 +64,51 @@ CREATE TABLE IF NOT EXISTS etats_des_lieux (
   UNIQUE (dossier, type)
 );
 CREATE INDEX IF NOT EXISTS etats_des_lieux_chambre ON etats_des_lieux(chambre);
+`
+
+const SQL_VIE_CITE = `
+CREATE TABLE IF NOT EXISTS mandats (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL,
+  batiment TEXT NOT NULL REFERENCES batiments(code),
+  niveau INTEGER NOT NULL DEFAULT 0,
+  actif INTEGER NOT NULL DEFAULT 1,
+  nomme_par INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS mandats_scope ON mandats(role, batiment, niveau) WHERE actif = 1;
+CREATE INDEX IF NOT EXISTS mandats_user ON mandats(user_id);
+CREATE TABLE IF NOT EXISTS nettoyage_plannings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  batiment TEXT NOT NULL REFERENCES batiments(code),
+  date TEXT NOT NULL,
+  jour TEXT NOT NULL,
+  zone TEXT NOT NULL DEFAULT 'Parties communes',
+  statut TEXT NOT NULL DEFAULT 'Planifié',
+  notes TEXT NOT NULL DEFAULT '',
+  organisateur_id INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (batiment, date)
+);
+CREATE TABLE IF NOT EXISTS nettoyage_participants (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  planning_id INTEGER NOT NULL REFERENCES nettoyage_plannings(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  statut TEXT NOT NULL DEFAULT 'À faire',
+  justification TEXT,
+  signe_le TEXT,
+  UNIQUE (planning_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS annonces_cite (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  batiment TEXT NOT NULL REFERENCES batiments(code),
+  niveau INTEGER NOT NULL DEFAULT 0,
+  titre TEXT NOT NULL,
+  message TEXT NOT NULL,
+  auteur_id INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `
 
 const schema = `
@@ -268,13 +315,24 @@ CREATE TABLE IF NOT EXISTS documents_signes (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 ${SQL_ETATS_DES_LIEUX}
+${SQL_VIE_CITE}
 `
 
 type Row = Record<string, any>  
 
-/** Enveloppe minimale autour de DatabaseSync : requêtes paramétrées et transactions. */
+interface RawStatement {
+  all(...params: any[]): any[]
+  get(...params: any[]): any
+  run(...params: any[]): { changes: number | bigint; lastInsertRowid: number | bigint }
+}
+interface RawDb {
+  prepare(sql: string): RawStatement
+  exec(sql: string): unknown
+}
+
+/** Enveloppe minimale autour du pilote SQLite : requêtes paramétrées et transactions. */
 export class Db {
-  constructor(private raw: DatabaseSync) {}
+  constructor(private raw: RawDb) {}
 
   all<T = Row>(sql: string, ...params: SQLInputValue[]): T[] {
     return this.raw.prepare(sql).all(...params) as T[]
@@ -304,7 +362,7 @@ export class Db {
 
 // Une seule connexion par processus, y compris à travers les rechargements à chaud du mode dev.
 const g = globalThis as unknown as { __dcouDb?: Db; __dcouSchema?: number }
-const SCHEMA_VERSION = 9
+const SCHEMA_VERSION = 10
 
 /** Met à niveau une base créée par une version antérieure ; les données existantes sont conservées. */
 function migrate(d: Db) {
@@ -382,6 +440,33 @@ function migrate(d: Db) {
   if (!d.all<{ name: string }>("PRAGMA table_info(users)").some((c) => c.name === "totp_actif"))
     d.exec("ALTER TABLE users ADD COLUMN totp_actif INTEGER NOT NULL DEFAULT 0")
   d.exec("CREATE TABLE IF NOT EXISTS rate_limits (cle TEXT PRIMARY KEY, tentatives INTEGER NOT NULL, premiere INTEGER NOT NULL, derniere INTEGER NOT NULL)")
+
+  // v10 : mandats de délégué de bâtiment / chef de palier, planning de nettoyage et annonces de cité.
+  d.exec(SQL_VIE_CITE)
+}
+
+/**
+ * Pilote SQLite local (`node:sqlite`) ou libSQL/Turso.
+ * Avec `DCOU_DATABASE_URL`, libSQL ouvre une réplique embarquée dans DATA_DIR :
+ * les lectures sont locales et les écritures sont transmises à la base distante
+ * persistante, ce qui rend les données durables même sur un serveur sans disque.
+ */
+function ouvrirBase(chemin: string): { raw: RawDb; libsql: boolean } {
+  const syncUrl = process.env.DCOU_DATABASE_URL
+  if (syncUrl || process.env.DCOU_DB_DRIVER === "libsql") {
+    const options: Record<string, unknown> = {}
+    if (syncUrl) {
+      options.syncUrl = syncUrl
+      if (process.env.DCOU_DATABASE_TOKEN) options.authToken = process.env.DCOU_DATABASE_TOKEN
+      if (process.env.DCOU_SYNC_PERIOD) options.syncPeriod = Number(process.env.DCOU_SYNC_PERIOD)
+    }
+    const base = new Database(chemin, options as never)
+    // Première synchronisation avant toute lecture : la réplique locale part de la base distante.
+    if (syncUrl) base.sync()
+    return { raw: base as unknown as RawDb, libsql: true }
+  }
+  const raw = new sqlite.DatabaseSync(chemin)
+  return { raw: raw as unknown as RawDb, libsql: false }
 }
 
 export function db(): Db {
@@ -392,8 +477,12 @@ export function db(): Db {
       // Dossier déjà résolu comme inscriptible : ne pas empêcher l'ouverture de la base.
       console.warn(`[dcou] Création de ${UPLOAD_DIR} impossible :`, e)
     }
-    const raw = new sqlite.DatabaseSync(path.join(DATA_DIR, "dcou.db"))
-    raw.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;")
+    const { raw, libsql } = ouvrirBase(path.join(DATA_DIR, "dcou.db"))
+    raw.exec(
+      libsql
+        ? "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;"
+        : "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;",
+    )
     raw.exec(schema)
     const d = new Db(raw)
     if (!d.get("SELECT 1 FROM users LIMIT 1")) {

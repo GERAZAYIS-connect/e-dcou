@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Scale,
   ClipboardCheck,
+  Megaphone,
   LogOut,
   Plus,
 } from "lucide-react"
@@ -50,6 +51,7 @@ const sectionsDesktop: { label: string; items: { label: string; href: string; ic
     label: "Vie des cités",
     items: [
       { label: "Activités", href: "/etudiant/activites", icon: CalendarDays },
+      { label: "Vie de la cité", href: "/etudiant/vie-cite", icon: Megaphone },
       { label: "Signaler une panne", href: "/etudiant/signalement", icon: Wrench },
     ],
   },

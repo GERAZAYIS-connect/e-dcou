@@ -10,16 +10,16 @@ Légende : `OK` fait · `EN COURS` en cours · `A FAIRE` à faire · `EXTERNE` n
 
 | Domaine | État | Commentaire |
 | :--- | :---: | :--- |
-| Frontend Next.js 16 / Tailwind v4 | OK | 26 routes, pages étudiant et DCOU branchées sur l'API. |
-| API et règles métier | OK | 73 routes, RBAC, audit, validation serveur. |
-| Base SQLite (`node:sqlite`) | OK | Schéma v9, migrations, seed et amorçage production. |
+| Frontend Next.js 16 / Tailwind v4 | OK | 30 pages, espace étudiant, DCOU et page d'informations. |
+| API et règles métier | OK | 80 routes, RBAC, audit, validation serveur. |
+| Base SQLite (`node:sqlite`) / libSQL | OK | Schéma v10, migrations, seed et réplique Turso optionnelle via `DCOU_DATABASE_URL`. |
 | Auth et sessions | OK | Cookie `httpOnly`, `scrypt`, sessions en base, limitation de débit persistante, 2FA TOTP. |
 | Paiements et webhook | OK | Réservation atomique, HMAC horodaté, idempotence, validation comptable, reçu signé + QR. |
 | Responsive étudiant | OK | 320–360 px vérifiés par Playwright ; 3D mobile contrôlée en navigateur headless. |
 | Intégrations réelles | EXTERNE | Mobile Money, SMS/email et OCR restent simulés derrière des interfaces. |
-| Build | OK | `next build` (26 routes) et `tsc --noEmit` passent. |
-| E2E API | OK | 206/206 sur base neuve. |
-| Tests unitaires / navigateur / charge | OK | Vitest 5/5, Playwright 5/5, charge 8 clients sans erreur. |
+| Build | OK | `next build` (30 pages + API) et `tsc --noEmit` passent. |
+| E2E API | OK | 214/214 sur base neuve. |
+| Tests unitaires / navigateur / charge | OK | Vitest 5/5, Playwright 8/8, charge 8 clients sans erreur. |
 | Lint | OK | ESLint configuré ; 0 erreur (avertissements de code existant). |
 
 ---
@@ -107,6 +107,7 @@ Légende : `OK` fait · `EN COURS` en cours · `A FAIRE` à faire · `EXTERNE` n
 | Contrôle du matricule auprès de la scolarité | EXTERNE |
 | Reçu et PV signés avec QR code | OK |
 | État des lieux d'entrée/sortie | OK |
+| Mandats de délégué de bâtiment / chef de palier, nettoyage des week-ends et annonces de cité | OK |
 | OTP/2FA, limitation de débit persistante, chiffrement au repos, observabilité | OK (TOTP, SQLite, AES-256-GCM, logs JSON + `/api/health`) |
 | Vitest + Playwright, charge concurrente | OK |
 | ESLint et remise en ordre du lockfile pnpm | OK (`pnpm install --frozen-lockfile` passe) |
@@ -116,24 +117,28 @@ Légende : `OK` fait · `EN COURS` en cours · `A FAIRE` à faire · `EXTERNE` n
 
 ---
 
-## 4. État de vérification (18 décembre 2026)
+## 4. État de vérification (21 décembre 2026)
 
 - `tsc --noEmit` : 0 erreur.
-- `next build` : OK, 24 routes.
-- `scripts/e2e-api.mjs` : **195 réussis / 0 échoué** sur base neuve.
+- `next build` : OK, **30 pages** + API.
+- `scripts/e2e-api.mjs` : **214 réussis / 0 échoué** sur base neuve.
   - Droits par rôle et cloisonnement.
   - Dépôt, pièces obligatoires, doublons, ajout après attribution.
-  - Fichiers commission avant/après transmission, comptable/concierge.
+  - Fichiers commission avant/après transmission, comptable/concierge, chiffrement au repos et déchiffrement à la lecture.
   - Circuit d'instruction, votes par comptes nominatifs, usurpation/absent, majorité.
   - Attribution automatique sexo-homogène, registre, chambres complètes/maintenance.
   - Paiements, webhook signé et rejeu idempotent, validation comptable.
-  - Reçu public, renouvellement, recours, activités, tickets.
+  - Reçu public signé, PV de commission signé, vérification par code/QR.
+  - États des lieux d'entrée/sortie, signatures étudiante et agent.
+  - Mandats de délégué de bâtiment, planning de nettoyage, présence et annonces de cité.
+  - Limitation de débit persistante, renouvellement, recours, activités, tickets.
   - Archives, paramètres, équipe, cités/bâtiments, audit, CSRF, déconnexion.
-- Non vérifié : navigateur 320–360 px, 3D sur mobile réel, charge.
-- Contraintes d'outillage :
-  - `corepack pnpm run lint` échoue car `eslint` n'est pas installé.
-  - `corepack pnpm install --frozen-lockfile` échoue avec `ERR_PNPM_LOCKFILE_CONFIG_MISMATCH` (overrides).
-  - Utiliser `node node_modules/typescript/bin/tsc --noEmit` et `node node_modules/next/dist/bin/next build`.
+- `pnpm test` : **5 tests Vitest** (TOTP, scoring).
+- `pnpm test:e2e` : **8 tests Playwright** (accueil/menu, connexion, rôles, 320–360 px, 3D mobile, bâtiment hors seed, vie de la cité).
+- `pnpm test:charge` : 8 clients concurrents sur `/api/dashboard`, 0 erreur (mesure locale indicative).
+- `pnpm lint` : 0 erreur (avertissements sur du code existant).
+- `pnpm install --frozen-lockfile` : OK.
+- Non vérifié : appareils mobiles réels et charge en environnement de production.
 
 ### Ce qui reste simulé
 | Élément | Comportement actuel | Fichier à remplacer |
@@ -147,8 +152,9 @@ Légende : `OK` fait · `EN COURS` en cours · `A FAIRE` à faire · `EXTERNE` n
 ### Points d'attention
 - **Inscription étudiant** : le matricule est contrôlé sur sa forme, pas auprès de la scolarité.
 - **`node:sqlite`** : adapté démo/pilote ; passer à PostgreSQL en production.
-- **Anti-force brute** : en mémoire, remis à zéro au redémarrage.
-- **Fichiers** : stockage local non chiffré ; prévoir S3 privé et chiffrement au repos.
+- **Vercel** : filesystem en lecture seule → repli sur `/tmp/dcou-data`, données éphémères. Définir `DCOU_SEED_DEMO=1` + `DCOU_DEMO_PASSWORD` (démo) ou `DCOU_ADMIN_EMAIL`/`DCOU_ADMIN_PASSWORD`, ou héberger la base ailleurs.
+- **Fichiers** : chiffrés au repos (AES-256-GCM) ; en production, fournir `DCOU_FILE_ENCRYPTION_KEY` et un stockage objet privé.
+- **Documents signés** : `DCOU_DOCUMENT_SECRET` recommandé en production (sinon secret généré et conservé en base).
 - **Seed démo en production** : ne l'activer qu'avec `DCOU_SEED_DEMO=1` et un `DCOU_DEMO_PASSWORD` fort.
 
 ---
@@ -161,10 +167,27 @@ pnpm dev            # http://localhost:3000
 
 Variables utiles (voir `.env.example`) :
 
-- `DCOU_DATA_DIR` : dossier SQLite + uploads.
+- `DCOU_DATA_DIR` : dossier SQLite + uploads (repli `/tmp/dcou-data` sur Vercel).
+- `DCOU_DATABASE_URL` + `DCOU_DATABASE_TOKEN` : base libSQL/Turso persistante (réplique locale dans `DCOU_DATA_DIR`).
+- `DCOU_SYNC_PERIOD` : intervalle de synchronisation de la réplique, en secondes (défaut 5).
+- `DCOU_DB_DRIVER=libsql` : force le pilote libSQL en local (test).
 - `PAYMENT_WEBHOOK_SECRET` : secret HMAC du webhook.
+- `DCOU_DOCUMENT_SECRET` : secret HMAC des reçus/PV signés (facultatif, sinon généré en base).
+- `DCOU_FILE_ENCRYPTION_KEY` : clé AES-256-GCM des fichiers (facultatif, sinon générée en base).
 - `DCOU_SEED_DEMO=1` + `DCOU_DEMO_PASSWORD` : jeu de démonstration en production.
 - `DCOU_ADMIN_EMAIL` + `DCOU_ADMIN_PASSWORD` : base neuve en production sans démo.
+
+Autres commandes :
+
+```bash
+pnpm test           # Vitest
+pnpm test:e2e       # Playwright (démarre le serveur sur 3003)
+pnpm test:charge    # charge API (serveur déjà lancé)
+pnpm test:reset     # supprime les bases SQLite de test persistantes
+pnpm lint           # ESLint
+```
+
+Les bases de test sont des fichiers SQLite persistants : `.tmp-playwright` est conservé entre les exécutions Playwright et `.tmp-e2e` entre les runs API. `pnpm test:reset` les supprime explicitement.
 
 Repartir de zéro : arrêter le serveur puis supprimer `data/` ou `DCOU_DATA_DIR`.
 

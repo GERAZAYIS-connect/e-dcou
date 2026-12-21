@@ -17,7 +17,7 @@ export const roleLabels: Record<Role, string> = {
 
 export type Section =
   | "apercu" | "dossiers" | "commission" | "renouvellements" | "chambres" | "paiements"
-  | "infrastructures" | "notifications" | "activites" | "archives" | "parametres" | "etatsLieux"
+  | "infrastructures" | "notifications" | "activites" | "archives" | "parametres" | "etatsLieux" | "vieCite"
 
 /** Source unique des droits de lecture, appliquée par l'API et par la navigation. */
 export const ACCES: Record<Section, Role[]> = {
@@ -27,6 +27,7 @@ export const ACCES: Record<Section, Role[]> = {
   renouvellements: ["ADMIN", "GESTIONNAIRE"],
   chambres: ["ADMIN", "GESTIONNAIRE", "CONCIERGE"],
   etatsLieux: ["ADMIN", "GESTIONNAIRE", "CONCIERGE"],
+  vieCite: ["ADMIN", "GESTIONNAIRE", "CONCIERGE"],
   paiements: ["ADMIN", "COMPTABLE"],
   infrastructures: ["ADMIN", "GESTIONNAIRE", "CONCIERGE"],
   notifications: ["ADMIN", "GESTIONNAIRE", "CONCIERGE"],
@@ -741,4 +742,84 @@ export interface EtatDesLieuxCandidat {
 export interface EtatsDesLieuxData {
   items: EtatDesLieuxItem[]
   candidats: EtatDesLieuxCandidat[]
+}
+
+// ── Vie de la cité : délégations et nettoyage ─────────────
+
+export type MandatRole = "DELEGUE_BATIMENT" | "CHEF_PALIER"
+
+export const mandatLabels: Record<MandatRole, string> = {
+  DELEGUE_BATIMENT: "Délégué de bâtiment",
+  CHEF_PALIER: "Chef de palier",
+}
+
+export interface MandatItem {
+  id: string
+  userId: number
+  etudiant: string
+  matricule: string
+  role: MandatRole
+  batiment: string
+  niveau: number
+  nommePar?: string
+  createdAt: string
+}
+
+export type NettoyageStatut = "À faire" | "Présent" | "Absent" | "Excusé"
+
+export interface NettoyageParticipant {
+  id: string
+  userId: number
+  etudiant: string
+  matricule: string
+  chambre: string
+  statut: NettoyageStatut
+  justification?: string
+  signeLe?: string
+}
+
+export interface NettoyagePlanningItem {
+  id: string
+  batiment: string
+  date: string
+  jour: "Samedi" | "Dimanche"
+  zone: string
+  statut: "Planifié" | "Terminé" | "Annulé"
+  notes: string
+  organisateur?: string
+  participants: NettoyageParticipant[]
+  createdAt: string
+}
+
+export interface AnnonceCiteItem {
+  id: string
+  batiment: string
+  niveau: number
+  titre: string
+  message: string
+  auteur: string
+  createdAt: string
+}
+
+export interface VieCiteResident {
+  userId: number
+  etudiant: string
+  matricule: string
+  chambre: string
+  batiment: string
+  niveau: number
+  mandat?: MandatRole
+}
+
+export interface VieCiteData {
+  mesMandats: MandatItem[]
+  mandats: MandatItem[]
+  plannings: NettoyagePlanningItem[]
+  annonces: AnnonceCiteItem[]
+  residents: VieCiteResident[]
+  batiments: { code: string; nom: string; niveaux: number }[]
+  peutNommer: boolean
+  peutGerer: boolean
+  batiment?: string
+  niveaux: number
 }

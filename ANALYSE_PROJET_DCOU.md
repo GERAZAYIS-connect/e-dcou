@@ -12,12 +12,12 @@
 | **Backend** | En place | `app/api/[...path]/route.ts`, routeur interne, 58 routes, validation et RBAC. |
 | **Base de données** | En place | SQLite via `node:sqlite`, schéma versionné et migrations dans `lib/server/db.ts`. |
 | **Persistance** | Réelle | SQLite pour les données, disque pour les pièces et archives (`data/uploads`). |
-| **Authentification** | En place | Sessions en base, cookie `httpOnly`, mots de passe `scrypt`, anti-force brute en mémoire. |
-| **Sécurité applicative** | Renforcée | RBAC centralisé, contrôle d'origine CSRF, cloisonnement des fichiers, webhook HMAC horodaté. |
+| **Authentification** | En place | Sessions en base, cookie `httpOnly`, mots de passe `scrypt`, limitation de débit persistante, 2FA TOTP. |
+| **Sécurité applicative** | Renforcée | RBAC centralisé, contrôle d'origine CSRF, cloisonnement des fichiers, webhook HMAC horodaté, fichiers chiffrés au repos. |
 | **Intégrations externes** | Interfaces + simulation | Mobile Money, SMS/email et OCR sont derrière des interfaces ; seuls les pilotes de simulation sont fournis. |
-| **Build de production** | OK | `next build` compile 24 routes ; `tsc --noEmit` sans erreur. |
-| **Tests API** | OK | `scripts/e2e-api.mjs` : 195 vérifications réussies sur 195 sur une base neuve. |
-| **Responsive** | En cours de validation | Shell étudiant mobile/desktop et pages adaptées ; contrôle navigateur 320–360 px encore à faire. |
+| **Build de production** | OK | `next build` compile 30 pages + API ; `tsc --noEmit` sans erreur. |
+| **Tests API** | OK | `scripts/e2e-api.mjs` : 214 vérifications réussies sur 214 sur une base neuve ; Vitest et Playwright complètent la couverture. |
+| **Responsive** | Validé en navigateur headless | Shell étudiant mobile/desktop ; 320–360 px et 3D mobile vérifiés par Playwright. Reste : appareils mobiles réels. |
 
 ---
 
@@ -28,16 +28,16 @@
 - **Reste** : OCR réel de la fiche (le formulaire est pré-rempli depuis le compte), stockage objet S3, contrôle du matricule auprès de la scolarité.
 
 ### 2.2. M2 — Commission d'attribution numérique
-- **Fonctionnel** : sessions, émargement, quorum, critères de score paramétrables, votes persistés, un compte nominatif par membre, votant déduit de la session (aucune usurpation possible), majorité absolue des présents, décision collégiale, export CSV du PV.
-- **Reste** : rien de bloquant côté métier ; le PV signé avec QR code reste à produire.
+- **Fonctionnel** : sessions, émargement, quorum, critères de score paramétrables, votes persistés, un compte nominatif par membre, votant déduit de la session (aucune usurpation possible), majorité absolue des présents, décision collégiale, procès-verbal PDF signé avec QR code de vérification.
+- **Reste** : rien de bloquant côté métier.
 
 ### 2.3. M3 — Paiements et encaissements
-- **Fonctionnel** : initiation Mobile Money ou versement guichet, réservation atomique avant appel opérateur, anti-double-clic, plafond sur le solde engagé, webhook signé HMAC-SHA256 avec horodatage et tolérance de 5 minutes, idempotence, validation comptable, reçu numérique PDF, vérification publique par code ou reçu.
-- **Reste** : intégration réelle MTN MoMo / Orange Money / agrégateur, réconciliation bancaire, reçu signé avec QR code.
+- **Fonctionnel** : initiation Mobile Money ou versement guichet, réservation atomique avant appel opérateur, anti-double-clic, plafond sur le solde engagé, webhook signé HMAC-SHA256 avec horodatage et tolérance de 5 minutes, idempotence, validation comptable, reçu numérique PDF signé avec QR code, vérification publique par code ou reçu.
+- **Reste** : intégration réelle MTN MoMo / Orange Money / agrégateur, réconciliation bancaire.
 
 ### 2.4. M4 — Registre des bâtiments et chambres
 - **Fonctionnel** : registre temps réel, création/modification de bâtiments, chambres et cités, contrôle de capacité, refus de passer un bâtiment en chambres individuelles s'il héberge des chambres partagées, propagation du renommage des cités, maquette 3D synchronisée avec les données du registre.
-- **Reste** : les bâtiments créés hors catalogue initial (par exemple `F`) ne sont pas encore ajoutés à la scène 3D par défaut ; les 8 bâtiments seed sont couverts.
+- **Reste** : validation de la maquette sur appareils mobiles réels.
 
 ### 2.5. M5 — Renouvellement automatisé
 - **Fonctionnel** : réponse étudiant persistée, validation automatique si le résident est à jour et conserve sa chambre, sinon passage en attente, traitement par le personnel, libération de chambre, relances et notifications.
@@ -57,11 +57,19 @@
 
 ### 2.9. M9 — Archives administratives
 - **Fonctionnel** : versement et téléchargement réels, contrôle des catégories par rôle, pièces stockées sur disque.
-- **Reste** : stockage objet S3, chiffrement au repos.
+- **Reste** : stockage objet S3.
 
 ### 2.10. M10 — Paramètres et gestion d'équipe
-- **Fonctionnel** : campagne, dates, tarifs, options, établissements, cités, équipe, invitation avec mot de passe provisoire, désactivation, journal d'audit, amorçage production sécurisé.
-- **Reste** : limitation de débit persistante, 2FA/OTP, observabilité.
+- **Fonctionnel** : campagne, dates, tarifs, options, établissements, cités, équipe, invitation avec mot de passe provisoire, désactivation, journal d'audit, amorçage production sécurisé, 2FA TOTP, limitation de débit persistante, logs structurés et `/api/health`.
+- **Reste** : OTP par SMS si un fournisseur SMS est branché ; supervision externe.
+
+### 2.11. M11 — États des lieux d'entrée/sortie
+- **Fonctionnel** : ouverture automatique à l'attribution d'une chambre, contrôle par élément, compteurs eau/électricité, observations, retenue sur caution à la sortie, signatures de l'étudiant et de l'agent, contestation étudiante, comparaison entrée/sortie, accès limité au résident, au concierge du bâtiment et aux gestionnaires.
+- **Reste** : export PDF signé de l'état des lieux, photos des éléments.
+
+### 2.12. M12 — Vie de la cité, délégations et nettoyage
+- **Fonctionnel** : mandats de délégué de bâtiment et de chef de palier nommés par le concierge (ou l'administration), révocation, planning obligatoire de nettoyage des week-ends (samedi ou dimanche) avec rotation automatique des résidents, présence/excuse, clôture du planning, annonces de cité alimentant la boîte de réception des résidents.
+- **Reste** : notification SMS/email réelle des convocations, gestion complète des associations. 
 
 ---
 
@@ -69,11 +77,12 @@
 
 - **Point d'entrée API** : `app/api/[...path]/route.ts` transmet les requêtes à `lib/server/http.ts`.
 - **Routeur** : `lib/server/routes/core.ts` (auth, fichiers, dossiers, chambres, paiements) et `lib/server/routes/modules.ts` (commission, renouvellements, notifications, activités, tickets, archives, paramètres, équipe, dashboard).
-- **Base** : `lib/server/db.ts` définit le schéma SQLite et les migrations (`SCHEMA_VERSION = 6`). Le fichier est créé au premier démarrage dans `DCOU_DATA_DIR` (défaut : `./data`).
+- **Base** : `lib/server/db.ts` définit le schéma SQLite et les migrations (`SCHEMA_VERSION = 10`). Le fichier est créé au premier démarrage dans `DCOU_DATA_DIR` (défaut : `./data`, repli `/tmp/dcou-data` sur Vercel en lecture seule). Si `DCOU_DATABASE_URL` est fourni, libSQL/Turso sert de base persistante avec une réplique locale.
 - **Domaine** : `lib/server/domain.ts` centralise le circuit des statuts, l'attribution, les notifications, le calcul des soldes et les règles de registre.
 - **Authentification** : sessions en base, cookie `dcou_session` `httpOnly`/`SameSite=Lax`/`Secure` en production, mots de passe `scrypt`.
 - **RBAC** : table `ACCES` dans `lib/types.ts`, appliquée côté API et reprise par la navigation.
-- **Fichiers** : stockage hors racine web dans `DCOU_DATA_DIR/uploads`, contrôle extension + taille + signature binaire, accès filtré par rôle et par objet.
+- **Fichiers** : stockage hors racine web dans `DCOU_DATA_DIR/uploads`, chiffrement AES-256-GCM au repos, contrôle extension + taille + signature binaire, accès filtré par rôle et par objet.
+- **Documents** : reçus et PV signés par HMAC-SHA256, vérifiables publiquement par code ou QR code.
 - **Audit** : table `audit_log` alimentée par les décisions et actions sensibles.
 - **Fournisseurs** : `lib/server/providers.ts` expose les interfaces de paiement, messagerie et OCR ; le pilote par défaut est la simulation.
 

@@ -55,6 +55,7 @@ tsconfig.tsbuildinfo
 
 # Base de test locale
 /.tmp-test/
+/.tmp-e2e/
 /.tmp-playwright/
 /playwright-report/
 /test-results/

@@ -18,7 +18,7 @@ export default defineConfig({
     reuseExistingServer: true,
     timeout: 180_000,
     env: {
-      DCOU_DATA_DIR: ".tmp-playwright",
+      DCOU_DATA_DIR: process.env.DCOU_TEST_DATA_DIR ?? ".tmp-playwright",
       DCOU_SEED_DEMO: "1",
       DCOU_DEMO_PASSWORD: "dcou2025",
       PAYMENT_WEBHOOK_SECRET: "test-secret",

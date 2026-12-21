@@ -19,6 +19,7 @@ import {
   Wrench,
   Archive,
   ClipboardCheck,
+  Megaphone,
   LogOut,
   ShieldCheck,
   Lock,
@@ -50,6 +51,7 @@ const navSections: { label: string; items: { label: string; icon: typeof Home; h
     items: [
       { label: "Notifications", icon: Bell, href: "/dcou/notifications", section: "notifications" },
       { label: "Activités", icon: CalendarDays, href: "/dcou/activites", section: "activites" },
+      { label: "Vie des cités", icon: Megaphone, href: "/dcou/vie-cite", section: "vieCite" },
       { label: "Archives", icon: Archive, href: "/dcou/archives", section: "archives" },
     ],
   },

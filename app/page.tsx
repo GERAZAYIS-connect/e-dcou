@@ -40,6 +40,19 @@ const btnContour =
   "inline-flex items-center justify-center gap-2 rounded-[10px] border border-foreground px-6 py-3 text-sm font-medium transition-colors hover:border-brand hover:bg-brand hover:text-brand-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
 const h2 = "font-heading text-4xl font-medium leading-[1.1] sm:text-5xl lg:text-[3.5rem]"
 
+const menu = [
+  { nom: "Produit", ancre: "produit" },
+  { nom: "Tarifs", ancre: "tarifs" },
+  { nom: "Intégrations", ancre: "integrations" },
+  { nom: "Blog", ancre: "blog" },
+  { nom: "Nouveautés", ancre: "nouveautes" },
+  { nom: "Entreprise", ancre: "entreprise" },
+  { nom: "À propos", ancre: "a-propos" },
+  { nom: "Carrières", ancre: "carrieres" },
+  { nom: "Contact", ancre: "contact" },
+  { nom: "Sécurité", ancre: "securite" },
+]
+
 export default function Home() {
   const d = db()
   const { campagne, tarifs, options } = getParametres(d)
@@ -118,20 +131,16 @@ export default function Home() {
               <span className="text-[11px] text-muted-foreground">Œuvres universitaires</span>
             </span>
           </Link>
-          <nav aria-label="Sections de la page" className="hidden items-center gap-8 text-[15px] font-medium lg:flex">
-            <a href="#demarches" className="hover:text-brand">Démarches</a>
-            <a href="#cites" className="hover:text-brand">Cités</a>
-            <a href="#calendrier" className="hover:text-brand">Calendrier</a>
-            <a href="#pieces" className="hover:text-brand">Pièces</a>
-            <a href="#questions" className="hover:text-brand">Questions</a>
+          <nav aria-label="Menu principal" className="hidden items-center gap-5 text-sm font-medium xl:flex">
+            {menu.map((m) => (
+              <Link key={m.ancre} href={`/informations#${m.ancre}`} className="hover:text-brand">
+                {m.nom}
+              </Link>
+            ))}
           </nav>
-          <div className="ml-auto flex items-center gap-5">
-            <Link href="/connexion" className="hidden items-center gap-2 text-[15px] font-medium hover:text-brand sm:flex">
-              <KeyRound className="h-4 w-4" strokeWidth={1.75} />
-              Connexion
-            </Link>
-            <Link href="/etudiant/demande" className={`${btnContour} !py-2.5`}>
-              {ouvert ? "Déposer ma demande" : "Mon espace"}
+          <div className="ml-auto flex items-center gap-3">
+            <Link href="/etudiant" className={`${btnContour} !py-2.5`}>
+              Tableau de bord
               <ArrowUpRight className="h-4 w-4" strokeWidth={1.75} />
             </Link>
           </div>
@@ -155,7 +164,7 @@ export default function Home() {
               {libres} lits encore libres dans {batiments.length} bâtiments de l&apos;Université de Yaoundé I. Campagne {campagne.annee}.
             </p>
 
-            <dl className="mx-auto mt-10 grid max-w-4xl overflow-hidden rounded-[20px] bg-white text-left text-black shadow-2xl sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-stretch">
+            <dl className="mx-auto mt-10 grid max-w-4xl overflow-hidden rounded-[20px] bg-white text-left text-black shadow-2xl sm:grid-cols-3 sm:items-stretch">
               <div className="border-b border-black/10 px-6 py-4 sm:border-b-0 sm:border-r">
                 <dt className="text-sm text-black/55">Chambre collective</dt>
                 <dd className="mt-0.5 font-medium">{fcfa(tarifs.Commune)} par an</dd>
@@ -167,14 +176,6 @@ export default function Home() {
               <div className="px-6 py-4">
                 <dt className="text-sm text-black/55">Dépôt des dossiers</dt>
                 <dd className="mt-0.5 font-medium">{etat}</dd>
-              </div>
-              <div className="p-2.5">
-                <Link
-                  href="/etudiant/demande"
-                  className="flex h-full min-h-12 items-center justify-center rounded-[14px] bg-brand px-7 text-[15px] font-semibold text-white transition-colors hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
-                >
-                  {ouvert ? "Déposer ma demande" : "Mon espace"}
-                </Link>
               </div>
             </dl>
           </div>

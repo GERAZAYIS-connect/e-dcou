@@ -524,6 +524,30 @@ check("signature de l'agent : état des lieux signé", r.data.statut === "Signé
 r = await concA("POST", "/etats-des-lieux", { dossier: edlEntree.dossier, type: "Sortie", elements: edlEntree.elements, observations: "Sortie de test", cautionRetention: 5000 })
 check("état des lieux de sortie créé", r.status === 200 && r.data.type === "Sortie" && r.data.cautionRetention === 5000, r)
 
+// ── Vie de la cité : mandats, planning de nettoyage, annonces ──
+r = await aline("GET", "/auth/me")
+const alineId = r.data.user.id
+r = await concA("POST", "/vie-cite/mandats", { userId: alineId, role: "DELEGUE_BATIMENT", batiment: "A" })
+check("concierge A nomme une déléguée de bâtiment", r.status === 200 && r.data.role === "DELEGUE_BATIMENT", r)
+r = await concB("POST", "/vie-cite/mandats", { userId: alineId, role: "CHEF_PALIER", batiment: "A", niveau: 1 })
+check("concierge d'un autre bâtiment ne nomme pas", r.status === 400 || r.status === 403, r)
+r = await aline("GET", "/vie-cite")
+check("déléguée : mandat visible et gestion autorisée", r.data.mesMandats.some((m) => m.role === "DELEGUE_BATIMENT") && r.data.peutGerer, r.data?.mesMandats)
+const samedi = (() => { const d = new Date(); d.setUTCDate(d.getUTCDate() + ((6 - d.getUTCDay() + 7) % 7)); return d.toISOString().slice(0, 10) })()
+r = await aline("POST", "/vie-cite/plannings", { batiment: "A", date: samedi, zone: "Cour", participants: [alineId] })
+check("déléguée : planning de nettoyage du week-end créé", r.status === 200 && r.data.participants.length === 1 && r.data.jour === "Samedi", r)
+const planningId = r.data.id
+const participationId = r.data.participants[0].id
+r = await aline("PATCH", `/vie-cite/participants/${participationId}`, { statut: "Présent" })
+check("résidente : présence au nettoyage confirmée", r.status === 200, r)
+r = await aline("POST", "/vie-cite/annonces", { batiment: "A", titre: "Nettoyage", message: "Samedi 8h." })
+check("déléguée : annonce de cité publiée", r.status === 200, r)
+r = await aline("GET", "/vie-cite")
+check("vie de la cité : planning et annonce visibles", r.data.plannings.some((p) => p.id === planningId) && r.data.annonces.some((a) => a.titre === "Nettoyage"), r.data?.plannings?.length)
+const mandatId = r.data.mesMandats[0].id
+r = await concA("PATCH", `/vie-cite/mandats/${mandatId}`, { actif: false })
+check("concierge : mandat révoqué", r.status === 200, r)
+
 for (let i = 0; i < 5; i++) await anon("POST", "/auth/login", { identifiant: "limite-e2e@test.local", motDePasse: "mauvais" })
 r = await anon("POST", "/auth/login", { identifiant: "limite-e2e@test.local", motDePasse: "mauvais" })
 check("limitation de débit persistante (429)", r.status === 429, r.status)
