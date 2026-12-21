@@ -1,7 +1,8 @@
 "use client"
 
-import { createResource, downloadText, mutate } from "./client/api"
-import type { CommissionCritereItem, CommissionMembreItem, CommissionState, SessionStatut } from "./types"
+import { api, createResource, mutate } from "./client/api"
+import { pvPdf } from "./client/pdf"
+import type { CommissionCritereItem, CommissionMembreItem, CommissionState, PvDocumentSigne, SessionStatut } from "./types"
 
 export type {
   CommissionVote,
@@ -62,36 +63,14 @@ export function useCommissionStore() {
 
   const activeSession = state.sessions.find((s) => s.id === state.activeSessionId) || state.sessions[0] || sessionVide
 
-  const exportCommissionPV = () => {
-    const presents = state.membres.filter((m) => m.presence === "Présent")
-    const headers = [
-      "Numero_Dossier", "Nom_Etudiant", "Matricule", "Faculte", "Boursier", "Distance",
-      "Score_Sur_100", "Statut_Commission", "Votes_Retenu", "Votes_Refuse", "Chambre",
-    ]
-    const rows = state.dossiers.map((d) =>
-      [
-        d.numero, d.nom, d.matricule, d.faculte, d.boursier ? "Oui" : "Non", d.distance, String(d.note), d.statut,
-        String(d.votes.filter((v) => v.decision === "Retenu").length),
-        String(d.votes.filter((v) => v.decision === "Refusé").length),
-        d.chambreProposee || "En attente",
-      ]
-        .map((v) => `"${v}"`)
-        .join(","),
-    )
-    const meta = [
-      "# RÉPUBLIQUE DU CAMEROUN - UNIVERSITÉ DE YAOUNDÉ I",
-      "# DIRECTION DU CENTRE DES OEUVRES UNIVERSITAIRES (DCOU)",
-      "# PROCES-VERBAL DE LA COMMISSION D'ATTRIBUTION DES LOGEMENTS",
-      `# Session: ${activeSession.titre}`,
-      `# Date: ${activeSession.date} | Heure: ${activeSession.heure}`,
-      `# Quorum: ${activeSession.quorum ? "ATTEINT" : "NON ATTEINT"} (${presents.length}/${state.membres.length} membres présents)`,
-      `# Membres signataires: ${presents.map((m) => `${m.nom} (${m.role})`).join(" ; ")}`,
-      `# Total dossiers délibérés: ${state.dossiers.length}`,
-    ]
-    downloadText(
-      `PV_Commission_DCOU_${state.activeSessionId}.csv`,
-      "﻿" + [...meta, headers.join(","), ...rows].join("\n"),
-    )
+  const exportCommissionPV = async () => {
+    const doc = await api<PvDocumentSigne>("/commission/pv")
+    await pvPdf(doc.donnees, {
+      code: doc.code,
+      signature: doc.signature,
+      verificationUrl: doc.verificationUrl,
+      signeLe: doc.created_at,
+    })
   }
 
   const count = (s: string) => state.dossiers.filter((d) => d.statut === s).length

@@ -3,7 +3,8 @@ import os from "node:os"
 import path from "node:path"
 import type { DatabaseSync, SQLInputValue } from "node:sqlite"
 import { creerConcierges, creerMembresCommission, initialiserProduction, seed } from "./seed"
-import { ETABLISSEMENTS_UY1 } from "../types"
+import { signerRecu, type RecuSignable } from "./signature"
+import { ELEMENTS_ETAT_DES_LIEUX, ETABLISSEMENTS_UY1 } from "../types"
 
 // `node:sqlite` est intégré à Node ≥ 22.5 : aucune dépendance native à compiler.
 // On passe par getBuiltinModule pour que le bundler ne tente pas de le résoudre.
@@ -43,6 +44,26 @@ function resoudreDataDir(): string {
 export const DATA_DIR = resoudreDataDir()
 export const UPLOAD_DIR = path.join(DATA_DIR, "uploads")
 
+const SQL_ETATS_DES_LIEUX = `
+CREATE TABLE IF NOT EXISTS etats_des_lieux (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  dossier TEXT NOT NULL REFERENCES dossiers(numero) ON DELETE CASCADE,
+  chambre TEXT NOT NULL,
+  type TEXT NOT NULL,
+  statut TEXT NOT NULL DEFAULT 'Brouillon',
+  elements TEXT NOT NULL DEFAULT '[]',
+  observations TEXT NOT NULL DEFAULT '',
+  compteur_eau TEXT, compteur_electricite TEXT,
+  caution_retention INTEGER NOT NULL DEFAULT 0,
+  effectue_par INTEGER REFERENCES users(id),
+  signe_etudiant_le TEXT, signe_agent_le TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (dossier, type)
+);
+CREATE INDEX IF NOT EXISTS etats_des_lieux_chambre ON etats_des_lieux(chambre);
+`
+
 const schema = `
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -57,12 +78,17 @@ CREATE TABLE IF NOT EXISTS users (
   batiment TEXT,
   password_hash TEXT NOT NULL,
   actif INTEGER NOT NULL DEFAULT 1,
+  totp_secret TEXT,
+  totp_actif INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rate_limits (
+  cle TEXT PRIMARY KEY, tentatives INTEGER NOT NULL, premiere INTEGER NOT NULL, derniere INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cites (nom TEXT PRIMARY KEY);
@@ -236,9 +262,15 @@ CREATE TABLE IF NOT EXISTS audit_log (
   detail TEXT NOT NULL, session TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS documents_signes (
+  code TEXT PRIMARY KEY, type TEXT NOT NULL, reference TEXT NOT NULL,
+  payload TEXT NOT NULL, signature TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+${SQL_ETATS_DES_LIEUX}
 `
 
-type Row = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+type Row = Record<string, any>  
 
 /** Enveloppe minimale autour de DatabaseSync : requêtes paramétrées et transactions. */
 export class Db {
@@ -272,7 +304,7 @@ export class Db {
 
 // Une seule connexion par processus, y compris à travers les rechargements à chaud du mode dev.
 const g = globalThis as unknown as { __dcouDb?: Db; __dcouSchema?: number }
-const SCHEMA_VERSION = 6
+const SCHEMA_VERSION = 9
 
 /** Met à niveau une base créée par une version antérieure ; les données existantes sont conservées. */
 function migrate(d: Db) {
@@ -325,6 +357,31 @@ function migrate(d: Db) {
     d.exec("ALTER TABLE commission_membres ADD COLUMN user_id INTEGER REFERENCES users(id)")
   d.exec("CREATE UNIQUE INDEX IF NOT EXISTS commission_membres_user ON commission_membres(user_id)")
   if (d.get("SELECT 1 FROM commission_membres WHERE user_id IS NULL LIMIT 1")) d.tx(() => creerMembresCommission(d))
+
+  // v7 : documents signés (reçus et procès-verbaux) vérifiables par QR code.
+  d.exec(`CREATE TABLE IF NOT EXISTS documents_signes (
+    code TEXT PRIMARY KEY, type TEXT NOT NULL, reference TEXT NOT NULL,
+    payload TEXT NOT NULL, signature TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`)
+  for (const p of d.all<RecuSignable>("SELECT p.*, d.nom, d.prenom, d.matricule, d.chambre FROM paiements p JOIN dossiers d ON d.numero = p.dossier WHERE p.statut = 'Confirmé'"))
+    signerRecu(d, p)
+
+  // v8 : états des lieux d'entrée/sortie ; une entrée est ouverte pour chaque logement occupé.
+  d.exec(SQL_ETATS_DES_LIEUX)
+  const elements = JSON.stringify(ELEMENTS_ETAT_DES_LIEUX.map((e) => ({ ...e, etat: "Bon" })))
+  for (const r of d.all<{ numero: string; chambre: string }>("SELECT numero, chambre FROM dossiers WHERE chambre IS NOT NULL"))
+    d.run(
+      "INSERT OR IGNORE INTO etats_des_lieux (dossier, chambre, type, statut, elements) VALUES (?, ?, 'Entrée', 'Brouillon', ?)",
+      r.numero, r.chambre, elements,
+    )
+
+  // v9 : 2FA TOTP et limitation de débit persistante.
+  if (!d.all<{ name: string }>("PRAGMA table_info(users)").some((c) => c.name === "totp_secret"))
+    d.exec("ALTER TABLE users ADD COLUMN totp_secret TEXT")
+  if (!d.all<{ name: string }>("PRAGMA table_info(users)").some((c) => c.name === "totp_actif"))
+    d.exec("ALTER TABLE users ADD COLUMN totp_actif INTEGER NOT NULL DEFAULT 0")
+  d.exec("CREATE TABLE IF NOT EXISTS rate_limits (cle TEXT PRIMARY KEY, tentatives INTEGER NOT NULL, premiere INTEGER NOT NULL, derniere INTEGER NOT NULL)")
 }
 
 export function db(): Db {

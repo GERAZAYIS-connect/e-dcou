@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import * as THREE from "three"
 import { Building2, Sparkles, RotateCw, Layers, Eye, Grid, Compass, ArrowUp, ArrowRight, Box, Maximize2, DoorClosed, BedDouble } from "lucide-react"
 import { createBuildingG } from "./buildings/building-g"
@@ -158,22 +158,29 @@ export function CampusCanvas3D({
   initialMode = "isolated",
   registre,
 }: CampusCanvas3DProps) {
-  const reel = (b: BuildingData): BuildingData => {
-    const r = registre?.find((x) => x.code === b.code)
-    return r
-      ? {
-          ...b,
-          name: r.nom ?? b.name,
-          cite: r.cite ?? b.cite,
-          type: r.type === "Individuelle" ? "Individuelle" : r.type === "Commune" ? "Commune" : b.type,
-          levels: r.niveaux ?? b.levels,
-          totalBeds: r.total,
-          occupiedBeds: r.occupe,
-          occupancy: r.total ? Math.round((r.occupe / r.total) * 100) : 0,
-          concierge: r.concierge,
-        }
-      : b
-  }
+  // Le registre peut contenir des bâtiments créés après le catalogue initial :
+  // ils rejoignent la maquette au lieu d'être ignorés.
+  const buildings = useMemo(() => {
+    const parCode = new Map(defaultBuildings.map((b) => [b.code, b]))
+    for (const r of registre ?? []) {
+      const base = parCode.get(r.code)
+      parCode.set(r.code, {
+        code: r.code,
+        name: r.nom ?? base?.name ?? `Bâtiment ${r.code}`,
+        cite: r.cite ?? base?.cite ?? "Cité universitaire",
+        type: r.type === "Individuelle" ? "Individuelle" : "Commune",
+        occupancy: r.total ? Math.round((r.occupe / r.total) * 100) : 0,
+        totalBeds: r.total,
+        occupiedBeds: r.occupe,
+        levels: r.niveaux ?? base?.levels ?? 3,
+        concierge: r.concierge,
+      })
+    }
+    return [...parCode.values()]
+  }, [registre])
+
+  const reel = (b: BuildingData): BuildingData => buildings.find((x) => x.code === b.code) ?? b
+
   const containerRef = useRef<HTMLDivElement>(null)
   const [selectedBuilding, setSelectedBuilding] = useState<BuildingData | null>(
     defaultBuildings.find((b) => b.code === (selectedCode || "G")) || defaultBuildings[0]
@@ -191,13 +198,13 @@ export function CampusCanvas3D({
     if (selectedCode === "all") {
       setViewMode("all")
     } else if (selectedCode) {
-      const match = defaultBuildings.find((b) => b.code === selectedCode)
+      const match = buildings.find((b) => b.code === selectedCode)
       if (match) {
         setSelectedBuilding(match)
         setViewMode("isolated")
       }
     }
-  }, [selectedCode])
+  }, [selectedCode, buildings])
 
   const handleSelect = (b: BuildingData | null) => {
     if (!b) {
@@ -339,7 +346,7 @@ export function CampusCanvas3D({
       crossAvenue.position.set(0, 0.01, 0)
       campusGroup.add(crossAvenue)
 
-      const buildingPositions = [
+      const positionsConnues = [
         { code: "G", x: 6.5, z: 5.0 },
         { code: "I", x: 0.0, z: 5.2 },
         { code: "L", x: -6.2, z: 4.8 },
@@ -349,9 +356,18 @@ export function CampusCanvas3D({
         { code: "D", x: 7.2, z: -5.0 },
         { code: "E", x: 7.0, z: 0.0 },
       ]
+      // Les bâtiments hors catalogue sont répartis sur un anneau autour du campus.
+      const extras = buildings.filter((b) => !positionsConnues.some((p) => p.code === b.code))
+      const buildingPositions = [
+        ...positionsConnues,
+        ...extras.map((b, i) => {
+          const angle = -Math.PI / 2 + (i / Math.max(1, extras.length)) * Math.PI * 2
+          return { code: b.code, x: Math.cos(angle) * 11.5, z: Math.sin(angle) * 11.5 }
+        }),
+      ]
 
       buildingPositions.forEach((pos) => {
-        const data = defaultBuildings.find((b) => b.code === pos.code)
+        const data = buildings.find((b) => b.code === pos.code)
         if (!data) return
 
         const isCurrent = data.code === (selectedBuilding?.code || "G")
@@ -480,7 +496,7 @@ export function CampusCanvas3D({
         container.removeChild(dom)
       }
     }
-  }, [viewMode, selectedBuilding?.code, cameraPreset, isRotating])
+  }, [viewMode, selectedBuilding?.code, cameraPreset, isRotating, buildings])
 
   const active = reel(selectedBuilding || defaultBuildings[0])
   const survole = hoveredBuilding && reel(hoveredBuilding)
@@ -555,7 +571,7 @@ export function CampusCanvas3D({
           🌐 Vue d&apos;ensemble
         </button>
 
-        {defaultBuildings.map((b) => {
+        {buildings.map((b) => {
           const isCurrent = viewMode === "isolated" && active.code === b.code
           return (
             <button

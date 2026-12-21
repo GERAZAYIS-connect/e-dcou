@@ -9,13 +9,15 @@ import {
   photoDe, photoSql, setSetting, syncConcierge, toTransaction, TXN_SELECT,
 } from "../domain"
 import { enregistrerFichier } from "./core"
+import { enregistrerDocument } from "../signature"
 import { sendMessage } from "../providers"
 import { anneeCampagne } from "../seed"
 import { calculateDynamicScore } from "../../scoring"
 import {
-  ACCES, ARCHIVE_CATEGORIES, categoriesArchives, INSTRUCTION, STAFF_ROLES,
+  ACCES, ARCHIVE_CATEGORIES, categoriesArchives, ELEMENTS_ETAT_DES_LIEUX, INSTRUCTION, STAFF_ROLES,
   type ActiviteItem, type ArchiveItem, type CommissionCritereItem, type CommissionState, type DashboardData,
-  type EquipeMembre, type InfraData, type NotificationsData, type Parametres, type RenouvellementItem,
+  type EquipeMembre, type EtatDesLieuxItem, type EtatElement, type EtatsDesLieuxData,
+  type InfraData, type NotificationsData, type Parametres, type RenouvellementItem,
   type RenouvellementsData,
 } from "../../types"
 
@@ -99,6 +101,47 @@ function commissionState(c: Ctx): CommissionState {
 }
 
 route("GET", "/commission", DELIBERATION, commissionState)
+
+/** Procès-verbal signé : le contenu exact affiché est celui qui est couvert par la signature. */
+route("GET", "/commission/pv", DELIBERATION, (c) => {
+  const d = c.db
+  const sessionId = getSetting<string>(d, "activeSession")
+  const session = d.get("SELECT * FROM commission_sessions WHERE id = ?", sessionId)
+  if (!session) fail(404, "Aucune session de commission active.")
+  const membres = d
+    .all("SELECT nom, role, presence FROM commission_membres ORDER BY id")
+    .map((m) => ({ nom: m.nom, role: m.role, presence: m.presence }))
+  const votes = d.all("SELECT dossier, membre, membre_role, decision, note, commentaire FROM votes ORDER BY dossier, id")
+  const dossiers = d
+    .all("SELECT numero, nom, prenom, matricule, faculte, score, commission_statut, chambre FROM dossiers WHERE commission_statut IS NOT NULL ORDER BY score DESC, numero")
+    .map((x) => ({
+      numero: x.numero,
+      nom: `${x.prenom} ${x.nom}`.trim(),
+      matricule: x.matricule,
+      faculte: x.faculte ?? "—",
+      score: x.score,
+      statut: x.commission_statut,
+      chambre: x.chambre ?? null,
+      votes: votes
+        .filter((v) => v.dossier === x.numero)
+        .map((v) => ({ membre: v.membre, role: v.membre_role, decision: v.decision, note: v.note, commentaire: v.commentaire ?? "" })),
+    }))
+  const presents = membres.filter((m) => m.presence === "Présent").length
+  const donnees = {
+    type: "PV" as const,
+    session: {
+      id: session.id, titre: session.titre, date: session.date, heure: session.heure, statut: session.statut,
+      quorum: presents >= QUORUM, membresPresents: presents, membresTotaux: membres.length,
+    },
+    membres,
+    dossiers,
+  }
+  const payload = JSON.stringify(donnees)
+  const empreinte = crypto.createHash("sha256").update(payload).digest("hex").slice(0, 10).toUpperCase()
+  const code = `PV-${session.id}-${empreinte}`
+  const doc = enregistrerDocument(d, { code, type: "PV", reference: session.id, payload })
+  return { ...doc, donnees, verificationUrl: `${c.url.origin}/verification?code=${encodeURIComponent(code)}` }
+})
 
 route("POST", "/commission/votes", DELIBERATION, (c) => {
   const d = c.db
@@ -200,6 +243,137 @@ route("PATCH", "/commission/sessions/:id", DELIBERATION, (c) => {
     audit(c, `Session ${statut.toLowerCase()}`, s.titre, s.id)
   }
   return commissionState(c)
+})
+
+// ── États des lieux ─────────────────────────────────────────
+
+const EDL_SELECT = `SELECT e.*, d.nom, d.prenom, d.matricule, d.user_id, ch.batiment, b.cite,
+    u.nom AS agent_nom, u.prenom AS agent_prenom
+  FROM etats_des_lieux e JOIN dossiers d ON d.numero = e.dossier
+  LEFT JOIN chambres ch ON ch.numero = e.chambre LEFT JOIN batiments b ON b.code = ch.batiment
+  LEFT JOIN users u ON u.id = e.effectue_par`
+
+function toEtatDesLieux(r: Record<string, any>): EtatDesLieuxItem {
+  let elements: EtatElement[] = []
+  try {
+    elements = JSON.parse(r.elements)
+  } catch {}
+  return {
+    id: String(r.id), dossier: r.dossier, etudiant: `${r.prenom} ${r.nom}`.trim(), matricule: r.matricule,
+    chambre: r.chambre, batiment: r.batiment ?? "", cite: r.cite ?? "", type: r.type, statut: r.statut,
+    elements, observations: r.observations, compteurEau: r.compteur_eau ?? undefined,
+    compteurElectricite: r.compteur_electricite ?? undefined, cautionRetention: r.caution_retention,
+    effectuePar: [r.agent_prenom, r.agent_nom].filter(Boolean).join(" ") || undefined,
+    signeEtudiantLe: r.signe_etudiant_le ?? undefined, signeAgentLe: r.signe_agent_le ?? undefined,
+    createdAt: r.created_at,
+  }
+}
+
+function etatsDesLieux(c: Ctx): EtatsDesLieuxData {
+  const code = perimetre(c)
+  const items =
+    c.user.role === "ETUDIANT"
+      ? c.db.all(`${EDL_SELECT} WHERE d.user_id = ? ORDER BY e.created_at DESC, e.id DESC`, c.user.id)
+      : code
+        ? c.db.all(`${EDL_SELECT} WHERE ch.batiment = ? ORDER BY e.created_at DESC, e.id DESC`, code)
+        : c.db.all(`${EDL_SELECT} ORDER BY e.created_at DESC, e.id DESC`)
+  const candidats =
+    c.user.role === "ETUDIANT"
+      ? []
+      : c.db
+          .all(
+            `SELECT d.numero, d.nom, d.prenom, d.matricule, d.chambre, ch.batiment
+             FROM dossiers d JOIN chambres ch ON ch.numero = d.chambre
+             WHERE d.chambre IS NOT NULL ${code ? "AND ch.batiment = ?" : ""}
+             ORDER BY ch.batiment, d.chambre, d.nom`,
+            ...(code ? [code] : []),
+          )
+          .map((r) => ({ numero: r.numero, etudiant: `${r.prenom} ${r.nom}`.trim(), matricule: r.matricule, chambre: r.chambre, batiment: r.batiment }))
+  return { items: items.map(toEtatDesLieux), candidats }
+}
+
+route("GET", "/etats-des-lieux", "auth", etatsDesLieux)
+
+route("POST", "/etats-des-lieux", ["ADMIN", "GESTIONNAIRE", "CONCIERGE"], (c) => {
+  const dossier = str(c.body.dossier, "Dossier", 40)
+  const type = oneOf(c.body.type, ["Entrée", "Sortie"] as const, "Type")
+  const lignes = c.body.elements
+  if (!Array.isArray(lignes) || lignes.length < 1 || lignes.length > ELEMENTS_ETAT_DES_LIEUX.length)
+    fail(400, "La liste des éléments à contrôler est invalide.")
+  const elements: EtatElement[] = lignes.map((x: any) => {
+    const cle = str(x?.cle, "Élément", 40)
+    return {
+      cle,
+      label: optStr(x?.label, 80) ?? ELEMENTS_ETAT_DES_LIEUX.find((e) => e.cle === cle)?.label ?? cle,
+      etat: oneOf(x?.etat, ["Bon", "Usé", "Endommagé", "Manquant"] as const, "État"),
+      commentaire: optStr(x?.commentaire, 300) ?? undefined,
+    }
+  })
+  const d = c.db.get("SELECT d.numero, d.chambre, ch.batiment FROM dossiers d LEFT JOIN chambres ch ON ch.numero = d.chambre WHERE d.numero = ?", dossier)
+  if (!d?.chambre) fail(404, "Ce dossier n'a pas de chambre attribuée.")
+  if (c.user.role === "CONCIERGE" && d.batiment !== perimetre(c)) fail(403, "Cette chambre n'est pas dans votre bâtiment.")
+  if (type === "Sortie" && !c.db.get("SELECT 1 FROM etats_des_lieux WHERE dossier = ? AND type = 'Entrée'", dossier))
+    fail(409, "L'état des lieux d'entrée doit exister avant celui de sortie.")
+  const exist = c.db.get("SELECT * FROM etats_des_lieux WHERE dossier = ? AND type = ?", dossier, type)
+  if (exist && (exist.signe_etudiant_le || exist.signe_agent_le))
+    fail(409, "Cet état des lieux est déjà signé : enregistrez une contestation au lieu de le modifier.")
+
+  const observations = optStr(c.body.observations, 2000) ?? ""
+  const eau = optStr(c.body.compteurEau, 40)
+  const elec = optStr(c.body.compteurElectricite, 40)
+  const caution = type === "Sortie" ? int(c.body.cautionRetention ?? 0, "Retenue sur caution", 0, 1_000_000) : 0
+  const donnees = [JSON.stringify(elements), observations, eau, elec, caution, c.user.id]
+  let id = exist?.id
+  if (id) {
+    c.db.run(
+      "UPDATE etats_des_lieux SET elements = ?, observations = ?, compteur_eau = ?, compteur_electricite = ?, caution_retention = ?, effectue_par = ?, statut = 'En attente de signature', updated_at = datetime('now') WHERE id = ?",
+      ...donnees, id,
+    )
+  } else {
+    const res = c.db.run(
+      "INSERT INTO etats_des_lieux (elements, observations, compteur_eau, compteur_electricite, caution_retention, effectue_par, dossier, chambre, type, statut) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'En attente de signature')",
+      ...donnees, dossier, d.chambre, type,
+    )
+    id = Number(res.lastInsertRowid)
+  }
+  audit(c, `État des lieux ${type.toLowerCase()} enregistré`, `Dossier ${dossier} · chambre ${d.chambre}`)
+  return toEtatDesLieux(c.db.get(`${EDL_SELECT} WHERE e.id = ?`, id)!)
+})
+
+route("PATCH", "/etats-des-lieux/:id", "auth", (c) => {
+  const id = int(c.params.id, "État des lieux", 1, Number.MAX_SAFE_INTEGER)
+  const row = c.db.get(
+    "SELECT e.*, d.user_id, ch.batiment FROM etats_des_lieux e JOIN dossiers d ON d.numero = e.dossier LEFT JOIN chambres ch ON ch.numero = e.chambre WHERE e.id = ?",
+    id,
+  )
+  if (!row) fail(404, "État des lieux introuvable.")
+  const action = oneOf(c.body.action, ["signer", "contester"] as const, "Action")
+
+  if (action === "contester") {
+    if (c.user.role !== "ETUDIANT" || row.user_id !== c.user.id) fail(403, "Seul l'étudiant concerné peut contester.")
+    const motif = str(c.body.motif, "Motif", 1000)
+    c.db.run(
+      "UPDATE etats_des_lieux SET statut = 'Contesté', observations = observations || ?, signe_etudiant_le = NULL, updated_at = datetime('now') WHERE id = ?",
+      `\n\n[Contestation du ${new Date().toISOString().slice(0, 10)}] ${motif}`, id,
+    )
+    audit(c, "État des lieux contesté", `Dossier ${row.dossier} · ${row.type}`)
+  } else {
+    if (c.user.role === "ETUDIANT") {
+      if (row.user_id !== c.user.id) fail(403, "Cet état des lieux ne vous appartient pas.")
+      c.db.run("UPDATE etats_des_lieux SET signe_etudiant_le = COALESCE(signe_etudiant_le, datetime('now')), updated_at = datetime('now') WHERE id = ?", id)
+    } else {
+      exiger(c, ["ADMIN", "GESTIONNAIRE", "CONCIERGE"])
+      if (c.user.role === "CONCIERGE" && row.batiment !== perimetre(c)) fail(403, "Cette chambre n'est pas dans votre bâtiment.")
+      c.db.run("UPDATE etats_des_lieux SET signe_agent_le = COALESCE(signe_agent_le, datetime('now')), updated_at = datetime('now') WHERE id = ?", id)
+    }
+    const apres = c.db.get("SELECT signe_etudiant_le, signe_agent_le FROM etats_des_lieux WHERE id = ?", id)!
+    c.db.run(
+      "UPDATE etats_des_lieux SET statut = ? WHERE id = ?",
+      apres.signe_etudiant_le && apres.signe_agent_le ? "Signé" : "En attente de signature", id,
+    )
+    audit(c, "État des lieux signé", `Dossier ${row.dossier} · ${row.type}`)
+  }
+  return toEtatDesLieux(c.db.get(`${EDL_SELECT} WHERE e.id = ?`, id)!)
 })
 
 // ── Renouvellements ─────────────────────────────────────────

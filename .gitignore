@@ -55,3 +55,7 @@ tsconfig.tsbuildinfo
 
 # Base de test locale
 /.tmp-test/
+/.tmp-playwright/
+/playwright-report/
+/test-results/
+/coverage/

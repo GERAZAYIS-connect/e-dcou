@@ -2,9 +2,10 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { CheckCircle2, ChevronLeft, Loader2, Search, ShieldCheck, XCircle } from "lucide-react"
+import { CheckCircle2, ChevronLeft, FileCheck2, Loader2, Search, ShieldCheck, XCircle } from "lucide-react"
 import { api } from "@/lib/client/api"
 import type { RecuVerification } from "@/lib/types"
+import { QrCode } from "@/components/shared/qr-code"
 
 export default function VerificationPage() {
   const [code, setCode] = useState("")
@@ -39,9 +40,9 @@ export default function VerificationPage() {
               <ShieldCheck className="h-5 w-5" strokeWidth={1.75} />
             </div>
             <div>
-              <h1 className="font-semibold tracking-tight">Vérification d&apos;un reçu</h1>
+              <h1 className="font-semibold tracking-tight">Vérification d&apos;un document</h1>
               <p className="text-xs text-muted-foreground">
-                Saisissez le numéro de reçu ou le code de validation imprimé sur le document.
+                Saisissez le numéro de reçu, le code de validation ou le code d&apos;un procès-verbal.
               </p>
             </div>
           </div>
@@ -51,7 +52,7 @@ export default function VerificationPage() {
               required
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              placeholder="REC-2025-88921 ou UY1-DCOU-XXXXX"
+              placeholder="REC-2025-88921, UY1-DCOU-XXXXX ou PV-..."
               className="w-full rounded-full border border-border bg-background px-4 py-2.5 font-mono text-sm outline-none focus:border-primary"
             />
             <button
@@ -70,35 +71,71 @@ export default function VerificationPage() {
             <div className="rounded-3xl border border-primary/30 bg-primary/5 p-5">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="h-5 w-5 text-primary" strokeWidth={1.75} />
-                <p className="font-semibold tracking-tight">Reçu authentique</p>
+                <p className="font-semibold tracking-tight">Document authentique</p>
+                <span className="ml-auto rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-primary">
+                  {resultat.type === "PV" ? "Procès-verbal" : "Reçu"}
+                </span>
               </div>
-              <dl className="mt-4 flex flex-col gap-2.5 text-sm">
-                {[
-                  ["Reçu", resultat.recuNumero],
-                  ["Transaction", resultat.ref],
-                  ["Bénéficiaire", resultat.nom],
-                  ["Matricule", resultat.matricule],
-                  ["Montant", `${resultat.montant?.toLocaleString("fr-FR")} FCFA`],
-                  ["Moyen", resultat.moyen],
-                  ["Date", resultat.date],
-                  ["Chambre", resultat.chambre || "—"],
-                  ["Statut", resultat.statut],
-                ].map(([label, val]) => (
-                  <div key={label} className="flex justify-between gap-4">
-                    <dt className="text-muted-foreground">{label}</dt>
-                    <dd className="text-right font-medium">{val}</dd>
+              {resultat.type === "PV" && resultat.pv ? (
+                <dl className="mt-4 flex flex-col gap-2.5 text-sm">
+                  {[
+                    ["Session", resultat.pv.session.titre],
+                    ["Date", `${resultat.pv.session.date} à ${resultat.pv.session.heure}`],
+                    ["Statut", resultat.pv.session.statut],
+                    ["Quorum", `${resultat.pv.session.quorum ? "Atteint" : "Non atteint"} (${resultat.pv.session.membresPresents}/${resultat.pv.session.membresTotaux})`],
+                    ["Dossiers délibérés", String(resultat.pv.dossiers.length)],
+                    ["Code du document", resultat.code],
+                    ["Signé le", resultat.signeLe],
+                  ].map(([label, val]) => (
+                    <div key={label} className="flex justify-between gap-4">
+                      <dt className="text-muted-foreground">{label}</dt>
+                      <dd className="text-right font-medium">{val}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : (
+                <dl className="mt-4 flex flex-col gap-2.5 text-sm">
+                  {[
+                    ["Reçu", resultat.recuNumero],
+                    ["Transaction", resultat.ref],
+                    ["Bénéficiaire", resultat.nom],
+                    ["Matricule", resultat.matricule],
+                    ["Montant", `${resultat.montant?.toLocaleString("fr-FR")} FCFA`],
+                    ["Moyen", resultat.moyen],
+                    ["Date", resultat.date],
+                    ["Chambre", resultat.chambre || "—"],
+                    ["Statut", resultat.statut],
+                    ["Code de validation", resultat.code],
+                    ["Signé le", resultat.signeLe],
+                  ].map(([label, val]) => (
+                    <div key={label} className="flex justify-between gap-4">
+                      <dt className="text-muted-foreground">{label}</dt>
+                      <dd className="text-right font-medium">{val}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              {resultat.verificationUrl && (
+                <div className="mt-4 flex items-center gap-3 rounded-2xl border border-border bg-card p-3">
+                  <QrCode value={resultat.verificationUrl} size={80} className="shrink-0 rounded-lg bg-white p-1" />
+                  <div className="min-w-0 text-[11px] leading-relaxed text-muted-foreground">
+                    <p className="flex items-center gap-1 font-semibold text-foreground">
+                      <FileCheck2 className="h-3.5 w-3.5 text-primary" />
+                      Signature numérique vérifiée
+                    </p>
+                    <p className="mt-0.5 font-mono break-all">{resultat.signature?.slice(0, 40)}…</p>
+                    <p className="mt-0.5">Scannez ce QR code pour retrouver cette vérification.</p>
                   </div>
-                ))}
-              </dl>
+                </div>
+              )}
             </div>
           ) : (
             <div className="flex items-start gap-3 rounded-3xl border border-destructive/30 bg-destructive/5 p-5">
               <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" strokeWidth={1.75} />
               <div>
-                <p className="font-semibold tracking-tight">Reçu introuvable</p>
+                <p className="font-semibold tracking-tight">Document introuvable ou invalide</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  Aucun paiement ne correspond à ce code. Vérifiez la saisie ou adressez-vous à l&apos;agent comptable
-                  de la DCOU.
+                  Aucun document signé ne correspond à ce code. Vérifiez la saisie ou adressez-vous à la DCOU.
                 </p>
               </div>
             </div>

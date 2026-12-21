@@ -41,7 +41,7 @@ export function AvatarInitials({
         className={`flex ${sizeClasses} items-center justify-center overflow-hidden rounded-2xl bg-secondary font-semibold text-secondary-foreground shadow-sm`}
       >
         {photoId && echec !== photoId ? (
-          // eslint-disable-next-line @next/next/no-img-element
+           
           <img
             src={`/api/files/${photoId}`}
             alt={name ? `Photo de ${name}` : ""}

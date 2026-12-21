@@ -18,6 +18,7 @@ import {
   CalendarDays,
   Wrench,
   Archive,
+  ClipboardCheck,
   LogOut,
   ShieldCheck,
   Lock,
@@ -39,6 +40,7 @@ const navSections: { label: string; items: { label: string; icon: typeof Home; h
     label: "Opérations",
     items: [
       { label: "Cités & chambres", icon: Building2, href: "/dcou/chambres", section: "chambres" },
+      { label: "États des lieux", icon: ClipboardCheck, href: "/dcou/etats-des-lieux", section: "etatsLieux" },
       { label: "Paiements", icon: CreditCard, href: "/dcou/paiements", section: "paiements" },
       { label: "Infrastructures", icon: Wrench, href: "/dcou/infrastructures", section: "infrastructures" },
     ],
@@ -120,7 +122,7 @@ export function DcouShell({
         {/* Sidebar — desktop uniquement */}
         <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-border bg-card px-4 py-6 lg:flex">
           <div className="flex items-center gap-2.5 px-2">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
+            { }
             <img src="/blason-uy1.png" alt="Blason de l'Université de Yaoundé I" className="h-11 w-auto rounded-md bg-white p-0.5" />
             <div className="flex flex-col leading-tight">
               <span className="font-heading text-lg font-medium leading-none">Cités UY1</span>

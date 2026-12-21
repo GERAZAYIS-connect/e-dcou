@@ -74,6 +74,6 @@ export function sendMessage(m: Message) {
 }
 
 /** Lecture automatique de la fiche d'information. Aucun moteur OCR n'est configuré : retourne null. */
-export async function extractFiche(_chemin: string): Promise<OcrExtraction | null> {
+export async function extractFiche(_donnees: Buffer): Promise<OcrExtraction | null> {
   return null
 }

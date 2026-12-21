@@ -68,7 +68,7 @@ export function FicheLogement({ dossier: d, tarifs }: { dossier: DossierRecord; 
         <article className="fiche-a4 relative mx-auto flex flex-col overflow-hidden bg-white font-sans text-black shadow-lg print:shadow-none">
           <header className="relative flex min-h-[42mm] flex-col items-center px-[36mm] text-center">
             {/* Comme sur l'imprimé officiel : blason centré en haut, intitulé dessous */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
+            { }
             <img src="/blason-uy1.png" alt="Blason de l'Université de Yaoundé I" className="h-[24mm] w-auto" />
             <p className="mt-[3mm] text-[12.5px] font-bold leading-tight">
               Demande de chambre à la Cité Universitaire de l&apos;UY1 sous le numéro d&apos;ordre : <span className="text-[15px]">{d.ordre}</span>
@@ -78,7 +78,7 @@ export function FicheLogement({ dossier: d, tarifs }: { dossier: DossierRecord; 
             {/* Cadre de la photo d'identité 4×4 */}
             <div className="absolute right-0 top-0 flex h-[38mm] w-[32mm] items-center justify-center overflow-hidden border border-black text-center text-[8.5px] leading-tight text-neutral-500">
               {photo ? (
-                // eslint-disable-next-line @next/next/no-img-element
+                 
                 <img src={`/api/files/${photo.fileId}`} alt={`Photo de ${nomComplet}`} className="h-full w-full object-cover" />
               ) : (
                 <span>

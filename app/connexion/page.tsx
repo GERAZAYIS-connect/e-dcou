@@ -31,6 +31,8 @@ export default function ConnexionPage() {
   const [mode, setMode] = useState<"connexion" | "inscription">("connexion")
   const [identifiant, setIdentifiant] = useState("")
   const [motDePasse, setMotDePasse] = useState("")
+  const [code2fa, setCode2fa] = useState("")
+  const [otpRequis, setOtpRequis] = useState(false)
   const [form, setForm] = useState({ nom: "", prenom: "", matricule: "", email: "", telephone: "" })
   const [pending, setPending] = useState(false)
   const [error, setError] = useState("")
@@ -41,10 +43,12 @@ export default function ConnexionPage() {
     setError("")
     try {
       const user =
-        mode === "connexion" ? await login(identifiant, motDePasse) : await register({ ...form, motDePasse })
+        mode === "connexion" ? await login(identifiant, motDePasse, code2fa || undefined) : await register({ ...form, motDePasse })
       window.location.href = destination(user)
     } catch (err) {
-      setError(errorMessage(err))
+      const message = errorMessage(err)
+      if (/deux facteurs|vérification/i.test(message)) setOtpRequis(true)
+      setError(message)
       setPending(false)
     }
   }
@@ -66,7 +70,7 @@ export default function ConnexionPage() {
     <div className="flex min-h-dvh items-center justify-center bg-background px-4 py-10">
       <div className="flex w-full max-w-md flex-col gap-5">
         <Link href="/" className="flex items-center gap-3">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
+          { }
           <img src="/blason-uy1.png" alt="Blason de l'Université de Yaoundé I" className="h-14 w-auto rounded-md bg-white p-0.5" />
           <div className="flex flex-col leading-tight">
             <span className="font-heading text-xl font-medium leading-none">Cités universitaires UY1</span>
@@ -83,6 +87,8 @@ export default function ConnexionPage() {
                 onClick={() => {
                   setMode(m)
                   setError("")
+                  setOtpRequis(false)
+                  setCode2fa("")
                 }}
                 className={`rounded-full py-2 text-sm font-medium transition-colors ${
                   mode === m ? "bg-background shadow-sm" : "text-muted-foreground"
@@ -134,6 +140,23 @@ export default function ConnexionPage() {
                 <span className="text-[11px] text-muted-foreground">8 caractères minimum.</span>
               )}
             </label>
+
+            {mode === "connexion" && otpRequis && (
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-medium text-muted-foreground">Code de vérification à deux facteurs</span>
+                <input
+                  required
+                  autoFocus
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={code2fa}
+                  onChange={(e) => setCode2fa(e.target.value.replace(/\D/g, ""))}
+                  placeholder="Code à 6 chiffres de votre application d'authentification"
+                  autoComplete="one-time-code"
+                  className={inputClass}
+                />
+              </label>
+            )}
 
             {error && <ActionNotification type="error" message={error} />}
 

@@ -1,10 +1,13 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Receipt, Copy, Check, Download, ShieldCheck } from "lucide-react"
 import { recuPdf } from "@/lib/client/pdf"
+import { api } from "@/lib/client/api"
+import type { RecuVerification } from "@/lib/types"
 import { Separator } from "@/components/ui/separator"
 import { DigitalSeal3D } from "@/components/three/digital-seal-3d"
+import { QrCode } from "@/components/shared/qr-code"
 
 export interface ReceiptRow {
   label: string
@@ -36,6 +39,16 @@ export function ReceiptCard({
   className = "",
 }: ReceiptCardProps) {
   const [copied, setCopied] = useState(false)
+  const [verification, setVerification] = useState<RecuVerification | null>(null)
+
+  useEffect(() => {
+    let actif = true
+    setVerification(null)
+    api<RecuVerification>(`/verification/${encodeURIComponent(reference)}`)
+      .then((v) => { if (actif && v.valide) setVerification(v) })
+      .catch(() => {})
+    return () => { actif = false }
+  }, [reference])
 
   const handleCopy = () => {
     if (navigator.clipboard) {
@@ -46,7 +59,16 @@ export function ReceiptCard({
   }
 
   const telecharger = () =>
-    recuPdf({ reference, titre: title, lignes: rows.map((r): [string, string] => [r.label, r.value]), montant: totalAmount, reste: remainingAmount })
+    recuPdf({
+      reference,
+      titre: title,
+      lignes: rows.map((r): [string, string] => [r.label, r.value]),
+      montant: totalAmount,
+      reste: remainingAmount,
+      verification: verification?.verificationUrl
+        ? { url: verification.verificationUrl, code: verification.code, signature: verification.signature }
+        : undefined,
+    })
 
   return (
     <div
@@ -140,6 +162,17 @@ export function ReceiptCard({
           <span>PDF</span>
         </button>
       </div>
+
+      {verification?.verificationUrl && (
+        <div className="mt-4 flex items-center gap-3 rounded-2xl border border-border bg-secondary/40 p-3">
+          <QrCode value={verification.verificationUrl} size={72} className="shrink-0 rounded-lg bg-white p-1" />
+          <div className="min-w-0 text-[10px] leading-relaxed text-muted-foreground">
+            <p className="font-semibold text-foreground">Document signé numériquement</p>
+            <p className="mt-0.5 font-mono break-all">{verification.code}</p>
+            <p className="mt-0.5">Scannez le QR code pour vérifier l&apos;authenticité en ligne.</p>
+          </div>
+        </div>
+      )}
 
       {/* Footer Security Watermark */}
       <div className="mt-4 flex items-center gap-1.5 text-[10px] text-muted-foreground/70">

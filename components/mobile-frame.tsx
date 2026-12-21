@@ -12,6 +12,7 @@ import {
   FileText,
   RefreshCw,
   Scale,
+  ClipboardCheck,
   LogOut,
   Plus,
 } from "lucide-react"
@@ -21,6 +22,7 @@ const onglets = [
   { label: "Accueil", href: "/etudiant", icon: Home },
   { label: "Dossier", href: "/etudiant/dossier", icon: FolderOpen },
   { label: "Paiement", href: "/etudiant/paiement", icon: CreditCard },
+  { label: "États", href: "/etudiant/etat-des-lieux", icon: ClipboardCheck },
   { label: "Activités", href: "/etudiant/activites", icon: CalendarDays },
   { label: "Panne", href: "/etudiant/signalement", icon: Wrench },
 ]
@@ -32,6 +34,7 @@ const sectionsDesktop: { label: string; items: { label: string; href: string; ic
       { label: "Accueil", href: "/etudiant", icon: Home },
       { label: "Mon dossier", href: "/etudiant/dossier", icon: FolderOpen },
       { label: "Ma fiche de logement", href: "/etudiant/fiche", icon: FileText },
+      { label: "État des lieux", href: "/etudiant/etat-des-lieux", icon: ClipboardCheck },
       { label: "Nouvelle demande", href: "/etudiant/demande", icon: Plus },
     ],
   },
@@ -102,7 +105,7 @@ export function MobileTopBar({ title }: { title: string }) {
       {/* Barre latérale desktop */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-border bg-card px-4 py-6 lg:flex print:hidden">
         <Link href="/etudiant" className="flex items-center gap-2.5 px-2">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
+          { }
           <img src="/blason-uy1.png" alt="Blason de l'Université de Yaoundé I" className="h-11 w-auto rounded-md bg-white p-0.5" />
           <div className="flex flex-col leading-tight">
             <span className="font-heading text-lg font-medium leading-none">Cités UY1</span>

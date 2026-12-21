@@ -14,6 +14,10 @@ import {
 } from "../domain"
 import { extractFiche, operateur, paymentProvider, verifyWebhookSignature } from "../providers"
 import { anneeCampagne } from "../seed"
+import { signerRecu, documentParCode, recuPayload, signatureValide, type RecuSignable } from "../signature"
+import { limiter, reinitialiserLimite } from "../rate-limit"
+import { genererSecretTotp, otpauthUrl, verifierTotp } from "../totp"
+import { chiffrerFichier, dechiffrerFichier } from "../crypto-fichiers"
 import { calculateDynamicScore, estimerDistance } from "../../scoring"
 import {
   ACCES, categoriesArchives, DEPARTEMENTS, INSTRUCTION, REGIONS,
@@ -24,25 +28,28 @@ const COMPTA = ACCES.paiements
 
 // ── Authentification ────────────────────────────────────────
 
-// Anti-force brute : 5 échecs par identifiant sur 10 minutes (mémoire du processus).
-const echecs = new Map<string, number[]>()
-
+// Anti-force brute : 5 essais par identifiant sur 10 minutes, état persistant en base.
 route("POST", "/auth/login", "public", (c) => {
   const identifiant = str(c.body.identifiant, "Identifiant").toLowerCase()
   const motDePasse = str(c.body.motDePasse, "Mot de passe")
-  const recents = (echecs.get(identifiant) ?? []).filter((t) => Date.now() - t < 600_000)
-  if (recents.length >= 5) fail(429, "Trop de tentatives. Réessayez dans quelques minutes.")
+  const cle = `login:${identifiant}`
+  limiter(c.db, cle, 5, 600_000)
 
   const u = c.db.get("SELECT * FROM users WHERE email = ? OR matricule = ?", identifiant, identifiant)
-  if (!u || !u.actif || !verifyPassword(motDePasse, u.password_hash)) {
-    echecs.set(identifiant, [...recents, Date.now()])
+  if (!u || !u.actif || !verifyPassword(motDePasse, u.password_hash))
     fail(401, "Identifiant ou mot de passe incorrect.")
+  if (u.totp_actif) {
+    const code = optStr(c.body.code, 6) ?? ""
+    if (!code) fail(401, "Code de vérification à deux facteurs requis.")
+    if (!verifierTotp(u.totp_secret, code)) fail(401, "Code de vérification invalide.")
   }
-  echecs.delete(identifiant)
+  reinitialiserLimite(c.db, cle)
   return json({ user: toSessionUser(u) }, { headers: { "Set-Cookie": sessionCookie(createSession(c.db, u.id)) } })
 })
 
 route("POST", "/auth/register", "public", (c) => {
+  const ip = c.req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local"
+  limiter(c.db, `register:${ip}`, 10, 3_600_000)
   const nom = str(c.body.nom, "Nom", 80)
   const prenom = str(c.body.prenom, "Prénom", 80)
   const email = str(c.body.email, "Email", 120).toLowerCase()
@@ -73,6 +80,11 @@ route("POST", "/auth/logout", "public", (c) => {
 
 route("GET", "/auth/me", "public", (c) => ({ user: c.user ?? null }))
 
+route("GET", "/health", "public", (c) => {
+  c.db.get("SELECT 1")
+  return { ok: true, service: "dcou-digital-platform", uptime: Math.round(process.uptime()), node: process.version }
+})
+
 route("PATCH", "/auth/me", "auth", (c) => {
   const nom = optStr(c.body.nom, 80) ?? c.user.nom
   const prenom = optStr(c.body.prenom, 80) ?? c.user.prenom
@@ -85,6 +97,37 @@ route("PATCH", "/auth/me", "auth", (c) => {
     c.db.run("DELETE FROM sessions WHERE user_id = ? AND token <> ?", c.user.id, c.token ?? "")
   }
   return { user: toSessionUser(c.db.get("SELECT * FROM users WHERE id = ?", c.user.id)!) }
+})
+
+// ── Double authentification TOTP ────────────────────────────
+
+route("POST", "/auth/2fa/setup", "auth", (c) => {
+  limiter(c.db, `2fa-setup:${c.user.id}`, 10, 3_600_000)
+  const secret = genererSecretTotp()
+  c.db.run("UPDATE users SET totp_secret = ?, totp_actif = 0 WHERE id = ?", secret, c.user.id)
+  return { secret, otpauthUrl: otpauthUrl(secret, c.user.email) }
+})
+
+route("POST", "/auth/2fa/activer", "auth", (c) => {
+  limiter(c.db, `2fa-code:${c.user.id}`, 8, 600_000)
+  const code = str(c.body.code, "Code", 6)
+  const u = c.db.get("SELECT totp_secret FROM users WHERE id = ?", c.user.id)!
+  if (!verifierTotp(u.totp_secret, code)) fail(400, "Code de vérification invalide ou expiré.")
+  c.db.run("UPDATE users SET totp_actif = 1 WHERE id = ?", c.user.id)
+  reinitialiserLimite(c.db, `2fa-code:${c.user.id}`)
+  audit(c, "Double authentification activée", "Application d'authentification (TOTP)")
+  return { ok: true }
+})
+
+route("POST", "/auth/2fa/desactiver", "auth", (c) => {
+  limiter(c.db, `2fa-code:${c.user.id}`, 8, 600_000)
+  const code = str(c.body.code, "Code", 6)
+  const u = c.db.get("SELECT totp_secret, totp_actif FROM users WHERE id = ?", c.user.id)!
+  if (!u.totp_actif || !verifierTotp(u.totp_secret, code)) fail(400, "Code de vérification invalide ou expiré.")
+  c.db.run("UPDATE users SET totp_actif = 0, totp_secret = NULL WHERE id = ?", c.user.id)
+  reinitialiserLimite(c.db, `2fa-code:${c.user.id}`)
+  audit(c, "Double authentification désactivée", "Application d'authentification (TOTP)")
+  return { ok: true }
 })
 
 // ── Fichiers ────────────────────────────────────────────────
@@ -111,7 +154,7 @@ export async function enregistrerFichier(c: Ctx, file: unknown): Promise<{ id: s
 
   const id = crypto.randomUUID()
   fs.mkdirSync(UPLOAD_DIR, { recursive: true })
-  fs.writeFileSync(path.join(UPLOAD_DIR, id + ext), data)
+  fs.writeFileSync(path.join(UPLOAD_DIR, id + ext), chiffrerFichier(c.db, data))
   const nom = path.basename(file.name).slice(0, 120)
   c.db.run("INSERT INTO files (id, nom, mime, taille, chemin, owner_id) VALUES (?, ?, ?, ?, ?, ?)", id, nom, type.mime, file.size, id + ext, c.user.id)
   return { id, nom, taille: file.size, ext }
@@ -151,7 +194,7 @@ function fichierLisible(c: Ctx, f: Record<string, any>): boolean {
 route("GET", "/files/:id", "auth", (c) => {
   const f = c.db.get("SELECT * FROM files WHERE id = ?", c.params.id)
   if (!f || !fichierLisible(c, f)) fail(404, "Fichier introuvable.")
-  const data = fs.readFileSync(path.join(UPLOAD_DIR, f.chemin))
+  const data = dechiffrerFichier(c.db, fs.readFileSync(path.join(UPLOAD_DIR, f.chemin)))
   return new Response(new Uint8Array(data), {
     headers: {
       "Content-Type": f.mime,
@@ -165,7 +208,9 @@ route("GET", "/files/:id", "auth", (c) => {
 route("POST", "/ocr", "auth", async (c) => {
   const f = c.db.get("SELECT * FROM files WHERE id = ? AND owner_id = ?", str(c.body.fileId, "Fichier"), c.user.id)
   if (!f) fail(404, "Fichier introuvable.")
-  const lu = getParametres(c.db).options.validationOcr ? await extractFiche(path.join(UPLOAD_DIR, f.chemin)) : null
+  const lu = getParametres(c.db).options.validationOcr
+    ? await extractFiche(dechiffrerFichier(c.db, fs.readFileSync(path.join(UPLOAD_DIR, f.chemin))))
+    : null
   if (lu) return lu
   // Sans moteur OCR, on pré-remplit avec ce que l'on sait du compte ; l'étudiant complète.
   const pre: OcrExtraction = {
@@ -584,6 +629,8 @@ function confirmerPaiement(c: Ctx, p: Record<string, any>) {
     `Nous avons reçu ${p.montant.toLocaleString("fr-FR")} FCFA (reçu ${p.recu}). ${reste > 0 ? `Solde restant : ${reste.toLocaleString("fr-FR")} FCFA.` : "Votre loyer est soldé."}`,
     "Paiement",
   )
+  const complet = c.db.get<RecuSignable>("SELECT p.*, d.nom, d.prenom, d.matricule, d.chambre FROM paiements p JOIN dossiers d ON d.numero = p.dossier WHERE p.ref = ?", p.ref)
+  if (complet) signerRecu(c.db, complet)
 }
 
 route("GET", "/paiements", "auth", (c) => {
@@ -724,8 +771,38 @@ route("POST", "/paiements/webhook", "public", (c) => {
 
 route("GET", "/verification/:code", "public", (c) => {
   const code = c.params.code.trim().toUpperCase()
-  const p = c.db.get(`${TXN_SELECT} WHERE (upper(p.recu) = ? OR upper(p.code) = ?) AND p.statut = 'Confirmé'`, code, code)
+  const url = `${c.url.origin}/verification?code=${encodeURIComponent(code)}`
+  const doc = documentParCode(c.db, code)
+  if (doc) {
+    if (!signatureValide(c.db, doc.payload, doc.signature)) return { valide: false }
+    let data: any
+    try {
+      data = JSON.parse(doc.payload)
+    } catch {
+      return { valide: false }
+    }
+    if (doc.type === "RECU") {
+      const p = c.db.get<RecuSignable & Record<string, any>>(`${TXN_SELECT} WHERE upper(p.code) = ? AND p.statut = 'Confirmé'`, code)
+      // Le reçu n'est valide que si les données actuelles correspondent au contenu signé.
+      if (!p || recuPayload(p) !== doc.payload) return { valide: false }
+      const t = toTransaction(p)
+      return {
+        valide: true, type: "RECU", code: doc.code, signature: doc.signature, verificationUrl: url, signeLe: doc.created_at,
+        recuNumero: t.recuNumero, ref: t.ref, nom: t.nom, matricule: t.matricule, montant: t.montant, moyen: t.moyen,
+        date: `${t.date} à ${t.heure}`, chambre: t.chambre, statut: t.statut,
+      }
+    }
+    return { valide: true, type: "PV", code: doc.code, signature: doc.signature, verificationUrl: url, signeLe: doc.created_at, pv: data }
+  }
+  const p = c.db.get<RecuSignable & Record<string, any>>(`${TXN_SELECT} WHERE (upper(p.recu) = ? OR upper(p.code) = ?) AND p.statut = 'Confirmé'`, code, code)
   if (!p) return { valide: false }
+  // Un reçu confirmé ancien peut précéder l'introduction des signatures : on le signe à la première vérification.
+  const signe = documentParCode(c.db, p.code) ?? signerRecu(c.db, p)
   const t = toTransaction(p)
-  return { valide: true, recuNumero: t.recuNumero, ref: t.ref, nom: t.nom, matricule: t.matricule, montant: t.montant, moyen: t.moyen, date: `${t.date} à ${t.heure}`, chambre: t.chambre, statut: t.statut }
+  return {
+    valide: signatureValide(c.db, signe.payload, signe.signature), type: "RECU", code: signe.code, signature: signe.signature,
+    verificationUrl: `${c.url.origin}/verification?code=${encodeURIComponent(signe.code)}`, signeLe: signe.created_at,
+    recuNumero: t.recuNumero, ref: t.ref, nom: t.nom, matricule: t.matricule, montant: t.montant, moyen: t.moyen,
+    date: `${t.date} à ${t.heure}`, chambre: t.chambre, statut: t.statut,
+  }
 })

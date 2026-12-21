@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react"
 import { DcouShell } from "@/components/dcou-shell"
-import { useAudit, useChambres, useEquipe, useParametres, useSession } from "@/lib/client/stores"
+import { useAudit, useChambres, useEquipe, useParametres, useSession, activer2fa, configurer2fa, desactiver2fa } from "@/lib/client/stores"
 import { errorMessage } from "@/lib/client/api"
 import { ModalDialog } from "@/components/shared/modal-dialog"
 import { ActionNotification } from "@/components/shared/action-notification"
 import { AvatarInitials } from "@/components/shared/avatar-initials"
+import { QrCode } from "@/components/shared/qr-code"
 import { Field, inputClass, PrimaryButton, Toggle } from "@/components/shared/form"
-import { Mail, Plus, LogOut, ScrollText } from "lucide-react"
+import { Mail, Plus, LogOut, ScrollText, ShieldCheck } from "lucide-react"
 import { roleLabels, STAFF_ROLES, type Parametres, type Role } from "@/lib/types"
 
 const optionsLibelles: { cle: keyof Parametres["options"]; titre: string; description: string }[] = [
@@ -33,6 +34,8 @@ export default function ParametresPage() {
 
   const [brouillon, setBrouillon] = useState<Parametres | null>(null)
   const [profil, setProfil] = useState<{ nom: string; prenom: string; telephone: string; motDePasse: string } | null>(null)
+  const [deuxFa, setDeuxFa] = useState<{ secret: string; otpauthUrl: string } | null>(null)
+  const [code2fa, setCode2fa] = useState("")
   const [invitation, setInvitation] = useState<{ nom: string; prenom: string; email: string; role: Role; batiment?: string } | null>(null)
   const [retour, setRetour] = useState<{ type: "success" | "error" | "info"; message: string; detail?: string } | null>(null)
 
@@ -87,6 +90,74 @@ export default function ParametresPage() {
                   className="rounded-full border border-border px-4 py-2 text-sm font-medium transition-colors hover:bg-accent"
                 >
                   Modifier
+                </button>
+              </div>
+            )}
+          </section>
+
+          {/* Double authentification */}
+          <section className="rounded-3xl border border-border bg-card p-5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-secondary">
+                  <ShieldCheck className="h-5 w-5" strokeWidth={1.75} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-semibold">Double authentification</h3>
+                  <p className="text-xs text-muted-foreground">
+                    {user?.deuxFacteurs ? "Activée par application d'authentification." : "Désactivée : un code TOTP protège votre connexion."}
+                  </p>
+                </div>
+              </div>
+              {!user?.deuxFacteurs && !deuxFa && (
+                <button
+                  onClick={() => agir(async () => setDeuxFa(await configurer2fa()), "Scannez le QR code puis saisissez le code généré.")}
+                  className="rounded-full border border-border px-4 py-2 text-xs font-medium hover:bg-accent"
+                >
+                  Configurer
+                </button>
+              )}
+            </div>
+
+            {deuxFa && !user?.deuxFacteurs && (
+              <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-border bg-secondary/30 p-3 sm:flex-row sm:items-center">
+                <QrCode value={deuxFa.otpauthUrl} size={132} className="shrink-0 rounded-lg bg-white p-1" />
+                <div className="flex min-w-0 flex-col gap-2">
+                  <p className="text-xs text-muted-foreground">Scannez ce QR code avec Google Authenticator, Authy ou 1Password.</p>
+                  <p className="break-all font-mono text-[11px]">{deuxFa.secret}</p>
+                  <div className="flex gap-2">
+                    <input
+                      value={code2fa}
+                      onChange={(e) => setCode2fa(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                      placeholder="Code à 6 chiffres"
+                      inputMode="numeric"
+                      className="h-9 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 text-sm outline-none focus:border-primary"
+                    />
+                    <button
+                      onClick={() => agir(() => activer2fa(code2fa), "Double authentification activée.")}
+                      className="rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground"
+                    >
+                      Activer
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {user?.deuxFacteurs && (
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <input
+                  value={code2fa}
+                  onChange={(e) => setCode2fa(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  placeholder="Code à 6 chiffres"
+                  inputMode="numeric"
+                  className="h-9 w-40 rounded-xl border border-border bg-background px-3 text-sm outline-none focus:border-primary"
+                />
+                <button
+                  onClick={() => agir(() => desactiver2fa(code2fa), "Double authentification désactivée.")}
+                  className="rounded-full border border-destructive/30 px-4 py-2 text-xs font-medium text-destructive hover:bg-destructive/5"
+                >
+                  Désactiver
                 </button>
               </div>
             )}

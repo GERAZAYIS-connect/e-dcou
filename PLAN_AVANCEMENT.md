@@ -1,6 +1,6 @@
 # Plan d'avancement — DCOU Digital Platform (UY1)
 
-*Révision du 18 décembre 2026. Complète `ANALYSE_PROJET_DCOU.md`.*
+*Révision du 21 décembre 2026. Complète `ANALYSE_PROJET_DCOU.md`.*
 
 Légende : `OK` fait · `EN COURS` en cours · `A FAIRE` à faire · `EXTERNE` nécessite un compte/identifiant externe
 
@@ -10,16 +10,17 @@ Légende : `OK` fait · `EN COURS` en cours · `A FAIRE` à faire · `EXTERNE` n
 
 | Domaine | État | Commentaire |
 | :--- | :---: | :--- |
-| Frontend Next.js 16 / Tailwind v4 | OK | 24 routes, pages étudiant et DCOU branchées sur l'API. |
-| API et règles métier | OK | 58 routes, RBAC, audit, validation serveur. |
-| Base SQLite (`node:sqlite`) | OK | Schéma v6, migrations, seed et amorçage production. |
-| Auth et sessions | OK | Cookie `httpOnly`, `scrypt`, sessions en base, anti-force brute en mémoire. |
-| Paiements et webhook | OK | Réservation atomique, HMAC horodaté, idempotence, validation comptable. |
-| Responsive étudiant | EN COURS | Shell mobile/desktop et grilles adaptées ; contrôle 320–360 px à faire. |
+| Frontend Next.js 16 / Tailwind v4 | OK | 26 routes, pages étudiant et DCOU branchées sur l'API. |
+| API et règles métier | OK | 73 routes, RBAC, audit, validation serveur. |
+| Base SQLite (`node:sqlite`) | OK | Schéma v9, migrations, seed et amorçage production. |
+| Auth et sessions | OK | Cookie `httpOnly`, `scrypt`, sessions en base, limitation de débit persistante, 2FA TOTP. |
+| Paiements et webhook | OK | Réservation atomique, HMAC horodaté, idempotence, validation comptable, reçu signé + QR. |
+| Responsive étudiant | OK | 320–360 px vérifiés par Playwright ; 3D mobile contrôlée en navigateur headless. |
 | Intégrations réelles | EXTERNE | Mobile Money, SMS/email et OCR restent simulés derrière des interfaces. |
-| Build | OK | `next build` et `tsc --noEmit` passent. |
-| E2E API | OK | 195/195 sur base neuve. |
-| Lint | A FAIRE | `eslint` non déclaré ; `pnpm` bloqué par le lockfile/overrides. |
+| Build | OK | `next build` (26 routes) et `tsc --noEmit` passent. |
+| E2E API | OK | 206/206 sur base neuve. |
+| Tests unitaires / navigateur / charge | OK | Vitest 5/5, Playwright 5/5, charge 8 clients sans erreur. |
+| Lint | OK | ESLint configuré ; 0 erreur (avertissements de code existant). |
 
 ---
 
@@ -72,7 +73,7 @@ Légende : `OK` fait · `EN COURS` en cours · `A FAIRE` à faire · `EXTERNE` n
 | A14 | Pages étudiant : signalement, recours, notifications | OK |
 | A15 | Vérification publique de reçu | OK |
 | A16 | `not-found`, `error` | OK |
-| A17 | Responsive 320–360 px et impression | EN COURS |
+| A17 | Responsive 320–360 px et impression | OK (Playwright, navigateur headless) |
 
 ### Phase B — Backend
 | # | Tâche | État |
@@ -97,20 +98,21 @@ Légende : `OK` fait · `EN COURS` en cours · `A FAIRE` à faire · `EXTERNE` n
 | C4 | Parcours complet dépôt → examen → vote → attribution → paiement → reçu | OK (e2e) |
 
 ### Phase D — Reste à faire
-| Tâche | Bloquant |
+| Tâche | État |
 |---|---|
 | Mobile Money réel (MTN MoMo / Orange Money / agrégateur) | EXTERNE |
 | SMS (Africa's Talking, Termii…) et email (Resend…) réels | EXTERNE |
 | OCR réel de la fiche d'information | EXTERNE |
 | PostgreSQL + stockage objet (S3/Supabase) | EXTERNE |
 | Contrôle du matricule auprès de la scolarité | EXTERNE |
-| Reçu et PV signés avec QR code | — |
-| État des lieux d'entrée/sortie | — |
-| OTP, limitation de débit persistante, chiffrement au repos | dépend du SMS / hébergement |
-| Vitest + Playwright, charge concurrente | — |
-| ESLint et remise en ordre du lockfile pnpm | — |
-| Bâtiments hors seed dans la scène 3D | — |
-| Revue de `app/etudiant/fiche/page.tsx` (`dossiers[0]`) | — |
+| Reçu et PV signés avec QR code | OK |
+| État des lieux d'entrée/sortie | OK |
+| OTP/2FA, limitation de débit persistante, chiffrement au repos, observabilité | OK (TOTP, SQLite, AES-256-GCM, logs JSON + `/api/health`) |
+| Vitest + Playwright, charge concurrente | OK |
+| ESLint et remise en ordre du lockfile pnpm | OK (`pnpm install --frozen-lockfile` passe) |
+| Bâtiments hors seed dans la scène 3D | OK |
+| Revue de `app/etudiant/fiche/page.tsx` (`dossiers[0]`) | OK (aucune correction nécessaire) |
+| Validation sur appareils mobiles réels | A FAIRE |
 
 ---
 

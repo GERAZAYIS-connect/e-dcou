@@ -3,7 +3,8 @@
 // Documents PDF produits dans le navigateur et téléchargés directement, sans passer par la fenêtre d'impression.
 
 import { jsPDF } from "jspdf"
-import { CAUTION, engagements, type DossierRecord } from "../types"
+import QRCode from "qrcode"
+import { CAUTION, engagements, type DossierRecord, type PvDonnees } from "../types"
 
 const M = 10 // marge (mm)
 const L = 210 - 2 * M // largeur utile d'un A4
@@ -13,7 +14,7 @@ const oui = (v: boolean | undefined) => (v ? "OUI" : "NON")
 const fr = (n: number) => n.toLocaleString("fr-FR").replace(/\s/g, ".")
 /** Les polices standard d'un PDF ne couvrent que le Latin-1 : on remplace les rares caractères hors jeu. */
 const net = (s: string | undefined | null) =>
-  (s ?? "").replace(/[  ]/g, " ").replace(/[’‘]/g, "'").replace(/–/g, "-").replace(/œ/g, "oe").replace(/Œ/g, "OE")
+  (s ?? "").replace(/[\u00a0\u202f]/g, " ").replace(/[\u2019\u2018]/g, "'").replace(/\u2013/g, "-").replace(/\u0153/g, "oe").replace(/\u0152/g, "OE")
 
 type Segment = [texte: string, gras?: boolean]
 
@@ -98,6 +99,15 @@ async function image(url: string): Promise<{ data: string; format: "PNG" | "JPEG
 }
 
 type Photo = Awaited<ReturnType<typeof image>>
+
+/** QR code de vérification, généré localement (data URL PNG). */
+async function qrImage(value: string): Promise<string | null> {
+  try {
+    return await QRCode.toDataURL(value, { margin: 1, width: 512, errorCorrectionLevel: "M" })
+  } catch {
+    return null
+  }
+}
 
 /** Blason de l'université, centré horizontalement sur la page. */
 function blasonCentre(doc: jsPDF, blason: Photo, y: number, hauteur: number) {
@@ -226,7 +236,13 @@ export async function ficheLogementPdf(d: DossierRecord, tarifs: { Commune: numb
 }
 
 /** Document simple : en-tête de la DCOU, sections de lignes « libellé : valeur », pied de page. */
-export async function documentPdf(fichier: string, titre: string, sections: { titre?: string; lignes: [string, string][] }[], pied?: string) {
+export async function documentPdf(
+  fichier: string,
+  titre: string,
+  sections: { titre?: string; lignes: [string, string][] }[],
+  pied?: string,
+  verification?: { url: string; code?: string; signature?: string },
+) {
   const doc = new jsPDF({ unit: "mm", format: "a4", compress: true })
   blasonCentre(doc, await image("/blason-uy1.png"), 12, 24)
   doc.setFont("helvetica", "normal").setFontSize(8)
@@ -235,6 +251,7 @@ export async function documentPdf(fichier: string, titre: string, sections: { ti
   doc.setFont("helvetica", "bold").setFontSize(14).text(net(titre), 105, 58, { align: "center" })
   doc.setDrawColor(255, 103, 37).setLineWidth(0.8).line(85, 62, 125, 62)
   let y = 74
+  const reserve = verification ? 62 : 25
   for (const s of sections) {
     if (s.titre) {
       doc.setFont("helvetica", "bold").setFontSize(10).text(net(s.titre).toUpperCase(), 20, y)
@@ -243,7 +260,7 @@ export async function documentPdf(fichier: string, titre: string, sections: { ti
     doc.setFontSize(10)
     for (const [label, valeur] of s.lignes) {
       const lignes = doc.splitTextToSize(net(valeur) || "-", 100) as string[]
-      if (y + lignes.length * 5 > H - 25) {
+      if (y + lignes.length * 5 > H - reserve) {
         doc.addPage()
         y = 20
       }
@@ -256,6 +273,18 @@ export async function documentPdf(fichier: string, titre: string, sections: { ti
   }
   doc.setFont("helvetica", "normal").setFontSize(8).setTextColor(110)
   doc.text(doc.splitTextToSize(net(pied ?? "Document produit par la plateforme des cités universitaires de l'UY1."), 170), 20, H - 16)
+  if (verification) {
+    const qr = await qrImage(verification.url)
+    if (qr) {
+      const qy = H - 56
+      doc.addImage(qr, "PNG", 20, qy, 34, 34)
+      doc.setFont("helvetica", "bold").setFontSize(7.5).setTextColor(0).text("Document signé numériquement", 58, qy + 5)
+      doc.setFont("helvetica", "normal").setFontSize(7).setTextColor(90)
+      doc.text(["Scannez ce QR code pour vérifier", "l'authenticité du document."], 58, qy + 10)
+      if (verification.code) doc.setFont("courier", "normal").text(verification.code, 58, qy + 18)
+      if (verification.signature) doc.text(`Signature : ${verification.signature.slice(0, 32)}…`, 58, qy + 23)
+    }
+  }
   doc.save(fichier)
 }
 
@@ -279,8 +308,15 @@ export function recapitulatifPdf(d: DossierRecord, titre = "Récapitulatif du do
   ])
 }
 
-/** Reçu de paiement, vérifiable grâce à son code de validation. */
-export function recuPdf(r: { reference: string; titre: string; lignes: [string, string][]; montant?: number; reste?: number }) {
+/** Reçu de paiement, vérifiable grâce à son code de validation et son QR code. */
+export function recuPdf(r: {
+  reference: string
+  titre: string
+  lignes: [string, string][]
+  montant?: number
+  reste?: number
+  verification?: { url: string; code?: string; signature?: string }
+}) {
   return documentPdf(
     `Recu_${r.reference}.pdf`,
     r.titre,
@@ -291,5 +327,49 @@ export function recuPdf(r: { reference: string; titre: string; lignes: [string, 
         : []),
     ],
     "Reçu vérifiable en ligne sur la page « Vérifier un reçu », avec son numéro ou son code de validation.",
+    r.verification,
+  )
+}
+
+/** Procès-verbal de commission signé, avec QR code de vérification. */
+export function pvPdf(pv: PvDonnees, meta: { code: string; signature: string; verificationUrl: string; signeLe?: string }) {
+  const sections: { titre?: string; lignes: [string, string][] }[] = [
+    {
+      lignes: [
+        ["Session", pv.session.titre],
+        ["Identifiant", pv.session.id],
+        ["Date et heure", `${pv.session.date} à ${pv.session.heure}`],
+        ["Statut", pv.session.statut],
+        ["Quorum", `${pv.session.quorum ? "ATTEINT" : "NON ATTEINT"} (${pv.session.membresPresents}/${pv.session.membresTotaux})`],
+        ["Dossiers délibérés", String(pv.dossiers.length)],
+        ["Document signé le", meta.signeLe ?? "—"],
+      ],
+    },
+    {
+      titre: "Membres de la commission",
+      lignes: pv.membres.map((m): [string, string] => [`${m.nom} (${m.role})`, m.presence]),
+    },
+    ...pv.dossiers.map((x): { titre: string; lignes: [string, string][] } => ({
+      titre: `Dossier ${x.numero}`,
+      lignes: [
+        ["Étudiant", x.nom],
+        ["Matricule", x.matricule],
+        ["Établissement", x.faculte],
+        ["Score", `${x.score}/100`],
+        ["Statut commission", x.statut],
+        ["Chambre", x.chambre ?? "En attente"],
+        ...x.votes.map((v): [string, string] => [
+          `Vote ${v.membre} (${v.role})`,
+          `${v.decision} · ${v.note}/5${v.commentaire ? ` · ${v.commentaire}` : ""}`,
+        ]),
+      ],
+    })),
+  ]
+  return documentPdf(
+    `PV_Commission_${pv.session.id}.pdf`,
+    "Procès-verbal de la commission d'attribution des logements",
+    sections,
+    `PV signé numériquement. Vérification publique avec le code ${meta.code}.`,
+    { url: meta.verificationUrl, code: meta.code, signature: meta.signature },
   )
 }

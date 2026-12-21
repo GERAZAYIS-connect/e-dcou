@@ -23,7 +23,6 @@ import {
   UserCheck,
   Search,
   Filter,
-  FileSpreadsheet,
   Check,
   Building2,
   FileCheck,
@@ -459,7 +458,7 @@ export default function CommissionPage() {
             className="flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground shadow-sm hover:opacity-90 transition-opacity"
           >
             <Download className="h-3.5 w-3.5" />
-            <span>Exporter PV (CSV)</span>
+            <span>Exporter PV (PDF signé)</span>
           </button>
         </div>
       </div>

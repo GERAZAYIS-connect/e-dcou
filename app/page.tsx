@@ -111,7 +111,7 @@ export default function Home() {
       <header className="sticky top-0 z-30 bg-background/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-[1400px] items-center gap-8 px-5 py-4 lg:px-10">
           <Link href="/" className="flex items-center gap-2.5">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
+            { }
             <img src="/blason-uy1.png" alt="Blason de l'Université de Yaoundé I" className="h-12 w-auto rounded-md bg-white p-0.5" />
             <span className="flex flex-col leading-none">
               <span className="font-heading text-2xl font-medium">Cités UY1</span>
@@ -452,7 +452,7 @@ export default function Home() {
 
       <footer className="mx-auto flex max-w-[1400px] flex-col gap-6 px-5 py-10 sm:flex-row sm:justify-between lg:px-10">
         <div className="flex items-center gap-4">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
+          { }
           <img src="/blason-uy1.png" alt="" className="h-20 w-auto rounded-md bg-white p-1" />
           <div>
             <p className="font-heading text-2xl font-medium">Direction du Centre des Œuvres Universitaires</p>

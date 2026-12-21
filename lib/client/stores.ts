@@ -39,10 +39,26 @@ export function useSession() {
   }
 }
 
-export async function login(identifiant: string, motDePasse: string) {
-  const out = await api<{ user: SessionUser }>("/auth/login", { body: { identifiant, motDePasse } })
+export async function login(identifiant: string, motDePasse: string, code?: string) {
+  const out = await api<{ user: SessionUser }>("/auth/login", { body: { identifiant, motDePasse, ...(code ? { code } : {}) } })
   await invalidateAll()
   return out.user
+}
+
+export async function configurer2fa() {
+  return api<{ secret: string; otpauthUrl: string }>("/auth/2fa/setup", { method: "POST" })
+}
+
+export async function activer2fa(code: string) {
+  const out = await api<{ ok: boolean }>("/auth/2fa/activer", { method: "POST", body: { code } })
+  await invalidateAll()
+  return out
+}
+
+export async function desactiver2fa(code: string) {
+  const out = await api<{ ok: boolean }>("/auth/2fa/desactiver", { method: "POST", body: { code } })
+  await invalidateAll()
+  return out
 }
 
 export async function register(data: {

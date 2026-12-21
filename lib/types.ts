@@ -17,7 +17,7 @@ export const roleLabels: Record<Role, string> = {
 
 export type Section =
   | "apercu" | "dossiers" | "commission" | "renouvellements" | "chambres" | "paiements"
-  | "infrastructures" | "notifications" | "activites" | "archives" | "parametres"
+  | "infrastructures" | "notifications" | "activites" | "archives" | "parametres" | "etatsLieux"
 
 /** Source unique des droits de lecture, appliquée par l'API et par la navigation. */
 export const ACCES: Record<Section, Role[]> = {
@@ -26,6 +26,7 @@ export const ACCES: Record<Section, Role[]> = {
   commission: ["ADMIN", "COMMISSION"],
   renouvellements: ["ADMIN", "GESTIONNAIRE"],
   chambres: ["ADMIN", "GESTIONNAIRE", "CONCIERGE"],
+  etatsLieux: ["ADMIN", "GESTIONNAIRE", "CONCIERGE"],
   paiements: ["ADMIN", "COMPTABLE"],
   infrastructures: ["ADMIN", "GESTIONNAIRE", "CONCIERGE"],
   notifications: ["ADMIN", "GESTIONNAIRE", "CONCIERGE"],
@@ -61,6 +62,8 @@ export interface SessionUser {
   niveau?: string
   /** Code du bâtiment dont un concierge a la charge. */
   batiment?: string
+  /** Double authentification TOTP activée. */
+  deuxFacteurs?: boolean
   initiales: string
 }
 
@@ -315,8 +318,56 @@ export interface PaymentStoreState {
   studentProfile: StudentPaymentProfile
 }
 
+export interface PvVoteLigne {
+  membre: string
+  role: string
+  decision: string
+  note: number
+  commentaire: string
+}
+
+export interface PvDossierLigne {
+  numero: string
+  nom: string
+  matricule: string
+  faculte: string
+  score: number
+  statut: string
+  chambre: string | null
+  votes: PvVoteLigne[]
+}
+
+export interface PvDonnees {
+  type: "PV"
+  session: {
+    id: string
+    titre: string
+    date: string
+    heure: string
+    statut: string
+    quorum: boolean
+    membresPresents: number
+    membresTotaux: number
+  }
+  membres: { nom: string; role: string; presence: string }[]
+  dossiers: PvDossierLigne[]
+}
+
+export interface PvDocumentSigne {
+  code: string
+  signature: string
+  verificationUrl: string
+  created_at: string
+  donnees: PvDonnees
+}
+
 export interface RecuVerification {
   valide: boolean
+  type?: "RECU" | "PV"
+  code?: string
+  signature?: string
+  verificationUrl?: string
+  signeLe?: string
   recuNumero?: string
   ref?: string
   nom?: string
@@ -326,6 +377,7 @@ export interface RecuVerification {
   date?: string
   chambre?: string
   statut?: PaymentStatus
+  pv?: PvDonnees
 }
 
 // ── Commission ──────────────────────────────────────────────
@@ -623,4 +675,70 @@ export interface DashboardData {
     items: { id: string; nom: string; detail: string; statut: string; initiales: string; href: string; photoId?: string }[]
   }
   repartition: { titre: string; unite: string; lignes: { label: string; valeur: number; total: number }[] }
+}
+
+// ── États des lieux ────────────────────────────────────────
+
+export const ELEMENTS_ETAT_DES_LIEUX = [
+  { cle: "lit", label: "Lit et sommier" },
+  { cle: "matelas", label: "Matelas" },
+  { cle: "table", label: "Table" },
+  { cle: "chaise", label: "Chaise" },
+  { cle: "armoire", label: "Armoire" },
+  { cle: "ventilateur", label: "Ventilateur" },
+  { cle: "ampoules", label: "Ampoules / éclairage" },
+  { cle: "prises", label: "Prises électriques" },
+  { cle: "robinet", label: "Robinet" },
+  { cle: "douche_wc", label: "Douche / WC" },
+  { cle: "porte", label: "Porte et serrure" },
+  { cle: "fenetre", label: "Fenêtre / vitres" },
+  { cle: "sol", label: "Sol" },
+  { cle: "murs", label: "Murs et plafond" },
+  { cle: "cle", label: "Clé de la chambre" },
+] as const
+
+export type EtatElementNiveau = "Bon" | "Usé" | "Endommagé" | "Manquant"
+
+export interface EtatElement {
+  cle: string
+  label: string
+  etat: EtatElementNiveau
+  commentaire?: string
+}
+
+export type EtatDesLieuxType = "Entrée" | "Sortie"
+export type EtatDesLieuxStatut = "Brouillon" | "En attente de signature" | "Signé" | "Contesté"
+
+export interface EtatDesLieuxItem {
+  id: string
+  dossier: string
+  etudiant: string
+  matricule: string
+  chambre: string
+  batiment: string
+  cite: string
+  type: EtatDesLieuxType
+  statut: EtatDesLieuxStatut
+  elements: EtatElement[]
+  observations: string
+  compteurEau?: string
+  compteurElectricite?: string
+  cautionRetention: number
+  effectuePar?: string
+  signeEtudiantLe?: string
+  signeAgentLe?: string
+  createdAt: string
+}
+
+export interface EtatDesLieuxCandidat {
+  numero: string
+  etudiant: string
+  matricule: string
+  chambre: string
+  batiment: string
+}
+
+export interface EtatsDesLieuxData {
+  items: EtatDesLieuxItem[]
+  candidats: EtatDesLieuxCandidat[]
 }

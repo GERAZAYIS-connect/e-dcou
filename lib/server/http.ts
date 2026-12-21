@@ -1,5 +1,6 @@
 import crypto from "node:crypto"
 import { db, type Db } from "./db"
+import { log } from "./observability"
 import { STAFF_ROLES, type Role, type SessionUser } from "../types"
 
 export const SESSION_COOKIE = "dcou_session"
@@ -49,6 +50,7 @@ export function toSessionUser(u: Record<string, any>): SessionUser {
     faculte: u.faculte ?? undefined,
     niveau: u.niveau ?? undefined,
     batiment: u.batiment ?? undefined,
+    deuxFacteurs: !!u.totp_actif,
     initiales: initiales(u.prenom, u.nom),
   }
 }
@@ -143,11 +145,17 @@ export function json(data: unknown, init: ResponseInit = {}): Response {
 
 export async function handle(req: Request, segments: string[]): Promise<Response> {
   const path = "/" + segments.map(decodeURIComponent).join("/")
+  const debut = Date.now()
+  const requestId = req.headers.get("x-request-id") ?? crypto.randomUUID()
+  let statut = 500
   try {
     const d = db()
     const candidates = routes.filter((r) => r.pattern.test(path))
     const match = candidates.find((r) => r.method === req.method)
-    if (!match) return json({ error: candidates.length ? "Méthode non autorisée" : "Ressource introuvable" }, { status: candidates.length ? 405 : 404 })
+    if (!match) {
+      statut = candidates.length ? 405 : 404
+      return json({ error: candidates.length ? "Méthode non autorisée" : "Ressource introuvable" }, { status: statut })
+    }
 
     const { user, token } = currentUser(d, req)
     if (match.access !== "public") {
@@ -186,11 +194,20 @@ export async function handle(req: Request, segments: string[]): Promise<Response
       staff: !!user && STAFF_ROLES.includes(user.role),
     }
     const out = await match.handler(c)
-    return out instanceof Response ? out : json(out ?? { ok: true })
+    const reponse = out instanceof Response ? out : json(out ?? { ok: true })
+    statut = reponse.status
+    return reponse
   } catch (e) {
-    if (e instanceof HttpError) return json({ error: e.message }, { status: e.status })
+    if (e instanceof HttpError) {
+      statut = e.status
+      return json({ error: e.message }, { status: e.status })
+    }
     console.error(`[api] ${req.method} ${path}`, e)
     return json({ error: "Erreur interne du serveur." }, { status: 500 })
+  } finally {
+    log(statut >= 500 ? "error" : "info", "http_request", {
+      requestId, method: req.method, path, statut, dureeMs: Date.now() - debut,
+    })
   }
 }
 

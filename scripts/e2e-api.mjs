@@ -1,5 +1,6 @@
 // Parcours de bout en bout contre l'API : dépôt → examen → votes → attribution → paiement → reçu.
 import crypto from "node:crypto"
+import fs from "node:fs"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
 
@@ -122,6 +123,13 @@ for (const nom of ["Fiche d'information en ligne signée", "Carte Nationale d'Id
   pieces.push({ nom, fichier: r.data.nom, fileId: r.data.id })
 }
 check("5 pièces téléversées", pieces.every((p) => p.fileId), pieces)
+const dbFichiers = new DatabaseSync(path.join(DATA_DIR, "dcou.db"), { readOnly: true })
+const cheminStocke = dbFichiers.prepare("SELECT chemin FROM files WHERE id = ?").get(pieces[0].fileId).chemin
+dbFichiers.close()
+const octetsDisque = fs.readFileSync(path.join(DATA_DIR, "uploads", cheminStocke))
+check("fichier chiffré au repos (en-tête DCOUENC1)", octetsDisque.subarray(0, 8).toString() === "DCOUENC1", octetsDisque.subarray(0, 8).toString())
+r = await etu("GET", `/files/${pieces[0].fileId}`)
+check("fichier déchiffré à la lecture", Buffer.from(r.data).subarray(0, 5).toString() === "%PDF-", r.status)
 r = await aline("GET", `/files/${pieces[0].fileId}`)
 check("fichier d'un autre étudiant inaccessible (404)", r.status === 404, r.status)
 r = await gest("GET", `/files/${pieces[0].fileId}`)
@@ -273,7 +281,7 @@ check("loyer soldé (3 paiements confirmés, dont le webhook)", r.data.studentPr
 
 // ── Vérification publique du reçu, webhook ──
 r = await anon("GET", `/verification/${recu.codeValidation.toLowerCase()}`)
-check("vérification publique du reçu (code)", r.data.valide === true && r.data.montant === 20000, r)
+check("vérification publique du reçu (code, signature, QR)", r.data.valide === true && r.data.montant === 20000 && r.data.type === "RECU" && !!r.data.signature && r.data.verificationUrl.includes("/verification?code="), r)
 r = await anon("GET", "/verification/REC-0000-000000")
 check("reçu inconnu : invalide", r.data.valide === false, r)
 r = await anon("POST", "/paiements/webhook", { providerRef: "x", status: "SUCCESSFUL" })
@@ -494,6 +502,34 @@ r = await gest("GET", "/chambres")
 check("le registre affiche le nouveau concierge", r.data.batiments.find((b) => b.code === "I").concierge === "Luc Mbarga", r.data?.batiments?.find((b) => b.code === "I"))
 r = await admin("GET", "/audit")
 check("journal d'audit alimenté", r.data.length > 15 && r.data.some((a) => a.action === "Chambre attribuée"), r.data?.length)
+
+// ── Documents signés, états des lieux, 2FA, limitation de débit ──
+r = await comm("GET", "/commission/pv")
+check("PV de commission signé", r.status === 200 && r.data.donnees.type === "PV" && !!r.data.signature && r.data.verificationUrl.includes("/verification?code="), r)
+const codePv = r.data.code
+r = await anon("GET", `/verification/${codePv}`)
+check("vérification publique du PV", r.data.valide === true && r.data.type === "PV" && r.data.pv.session.id, r)
+r = await anon("GET", "/verification/PV-INCONNU-000")
+check("PV inconnu : invalide", r.data.valide === false, r)
+
+r = await aline("GET", "/etats-des-lieux")
+const edlEntree = r.data.items.find((x) => x.type === "Entrée")
+check("étudiante : état des lieux d'entrée ouvert", !!edlEntree && edlEntree.chambre, r.data?.items?.length)
+r = await concB("PATCH", `/etats-des-lieux/${edlEntree.id}`, { action: "signer" })
+check("concierge d'un autre bâtiment refusé (403)", r.status === 403, r)
+r = await aline("PATCH", `/etats-des-lieux/${edlEntree.id}`, { action: "signer" })
+check("signature de l'étudiante", !!r.data.signeEtudiantLe, r)
+r = await concA("PATCH", `/etats-des-lieux/${edlEntree.id}`, { action: "signer" })
+check("signature de l'agent : état des lieux signé", r.data.statut === "Signé" && !!r.data.signeAgentLe, r)
+r = await concA("POST", "/etats-des-lieux", { dossier: edlEntree.dossier, type: "Sortie", elements: edlEntree.elements, observations: "Sortie de test", cautionRetention: 5000 })
+check("état des lieux de sortie créé", r.status === 200 && r.data.type === "Sortie" && r.data.cautionRetention === 5000, r)
+
+for (let i = 0; i < 5; i++) await anon("POST", "/auth/login", { identifiant: "limite-e2e@test.local", motDePasse: "mauvais" })
+r = await anon("POST", "/auth/login", { identifiant: "limite-e2e@test.local", motDePasse: "mauvais" })
+check("limitation de débit persistante (429)", r.status === 429, r.status)
+const dbLimite = new DatabaseSync(path.join(DATA_DIR, "dcou.db"))
+dbLimite.prepare("DELETE FROM rate_limits WHERE cle = ?").run("login:limite-e2e@test.local")
+dbLimite.close()
 
 // ── CSRF, déconnexion ──
 r = await fetch(BASE + "/api/auth/logout", { method: "POST", headers: { origin: "https://evil.example" } })

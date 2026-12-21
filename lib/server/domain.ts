@@ -11,6 +11,7 @@ import type {
   Parametres,
   TransactionRecord,
 } from "../types"
+import { ELEMENTS_ETAT_DES_LIEUX } from "../types"
 
 // ── Paramètres ──────────────────────────────────────────────
 
@@ -176,6 +177,14 @@ export function attribuerChambre(d: Db, numero: string, cible: string, par: stri
   d.run(
     "INSERT INTO renouvellements (numero, dossier) VALUES (?, ?) ON CONFLICT(dossier) DO UPDATE SET statut = 'Non répondu', date_reponse = NULL",
     `RNV-${numero.slice(5)}`, numero,
+  )
+  // Ouvre l'état des lieux d'entrée (ou le rattache à la nouvelle chambre s'il n'est pas encore signé).
+  const elements = JSON.stringify(ELEMENTS_ETAT_DES_LIEUX.map((e) => ({ ...e, etat: "Bon" })))
+  d.run(
+    `INSERT INTO etats_des_lieux (dossier, chambre, type, statut, elements) VALUES (?, ?, 'Entrée', 'Brouillon', ?)
+     ON CONFLICT(dossier, type) DO UPDATE SET chambre = excluded.chambre, updated_at = datetime('now')
+     WHERE etats_des_lieux.signe_etudiant_le IS NULL AND etats_des_lieux.signe_agent_le IS NULL`,
+    numero, cible, elements,
   )
   notifier(
     d, r.user_id, "statut", `Chambre ${cible} attribuée`,
