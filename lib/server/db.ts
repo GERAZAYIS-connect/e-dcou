@@ -57,6 +57,8 @@ CREATE TABLE IF NOT EXISTS etats_des_lieux (
   observations TEXT NOT NULL DEFAULT '',
   compteur_eau TEXT, compteur_electricite TEXT,
   caution_retention INTEGER NOT NULL DEFAULT 0,
+  dommages INTEGER NOT NULL DEFAULT 0,
+  caution_restituee INTEGER NOT NULL DEFAULT 0,
   effectue_par INTEGER REFERENCES users(id),
   signe_etudiant_le TEXT, signe_agent_le TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -128,6 +130,123 @@ CREATE TABLE IF NOT EXISTS actualites (
 CREATE INDEX IF NOT EXISTS actualites_date ON actualites(date_publication);
 `
 
+const SQL_PILOTAGE = `
+CREATE TABLE IF NOT EXISTS charges (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  dossier TEXT NOT NULL REFERENCES dossiers(numero) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  libelle TEXT NOT NULL,
+  montant INTEGER NOT NULL,
+  statut TEXT NOT NULL DEFAULT 'À payer',
+  echeance TEXT,
+  reference TEXT,
+  cree_par INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS charges_dossier ON charges(dossier);
+CREATE TABLE IF NOT EXISTS cles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  dossier TEXT NOT NULL REFERENCES dossiers(numero) ON DELETE CASCADE,
+  numero_cle TEXT NOT NULL,
+  type TEXT NOT NULL DEFAULT 'Chambre',
+  remise_le TEXT,
+  restitution_le TEXT,
+  etat TEXT NOT NULL DEFAULT 'Remise',
+  caution INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS modeles_message (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  nom TEXT NOT NULL UNIQUE,
+  canal TEXT NOT NULL,
+  sujet TEXT NOT NULL,
+  message TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS acces_donnees (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER,
+  acteur TEXT NOT NULL,
+  action TEXT NOT NULL,
+  ressource TEXT NOT NULL,
+  reference TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS acces_donnees_date ON acces_donnees(created_at);
+CREATE TRIGGER IF NOT EXISTS audit_log_immuable_update BEFORE UPDATE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit_log immuable'); END;
+CREATE TRIGGER IF NOT EXISTS audit_log_immuable_delete BEFORE DELETE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit_log immuable'); END;
+`
+
+const SQL_P2 = `
+CREATE TABLE IF NOT EXISTS documents_coffre (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  dossier TEXT NOT NULL REFERENCES dossiers(numero) ON DELETE CASCADE,
+  nom TEXT NOT NULL,
+  type TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  statut TEXT NOT NULL DEFAULT 'Brouillon',
+  file_id TEXT REFERENCES files(id),
+  hash TEXT,
+  signature TEXT,
+  signe_par INTEGER REFERENCES users(id),
+  signe_le TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (dossier, nom, version)
+);
+CREATE TABLE IF NOT EXISTS visiteurs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  nom TEXT NOT NULL, telephone TEXT, motif TEXT NOT NULL,
+  dossier TEXT REFERENCES dossiers(numero), badge TEXT,
+  entree_le TEXT NOT NULL DEFAULT (datetime('now')), sortie_le TEXT
+);
+CREATE TABLE IF NOT EXISTS colis (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  dossier TEXT REFERENCES dossiers(numero), description TEXT NOT NULL,
+  recu_le TEXT NOT NULL DEFAULT (datetime('now')), retire_le TEXT, retire_par TEXT
+);
+CREATE TABLE IF NOT EXISTS rendez_vous (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  dossier TEXT REFERENCES dossiers(numero), motif TEXT NOT NULL,
+  date TEXT NOT NULL, heure TEXT NOT NULL, statut TEXT NOT NULL DEFAULT 'Programmé'
+);
+CREATE TABLE IF NOT EXISTS demandes_colocation (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  dossier TEXT NOT NULL REFERENCES dossiers(numero) ON DELETE CASCADE,
+  camarade_matricule TEXT NOT NULL,
+  message TEXT NOT NULL DEFAULT '',
+  statut TEXT NOT NULL DEFAULT 'En attente',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS incidents_residence (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  dossier TEXT REFERENCES dossiers(numero),
+  user_id INTEGER REFERENCES users(id),
+  type TEXT NOT NULL, gravite TEXT NOT NULL DEFAULT 'Normale',
+  description TEXT NOT NULL, statut TEXT NOT NULL DEFAULT 'Ouvert',
+  suivi TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS actifs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  batiment TEXT, chambre TEXT, nom TEXT NOT NULL, categorie TEXT NOT NULL,
+  numero_serie TEXT, etat TEXT NOT NULL DEFAULT 'Bon', valeur INTEGER NOT NULL DEFAULT 0,
+  date_acquisition TEXT, garantie_fin TEXT, statut TEXT NOT NULL DEFAULT 'En service',
+  notes TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS besoins_specifiques (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  dossier TEXT REFERENCES dossiers(numero),
+  type TEXT NOT NULL, description TEXT NOT NULL,
+  contact_urgence TEXT, statut TEXT NOT NULL DEFAULT 'En attente',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+`
+
 const schema = `
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -182,6 +301,7 @@ CREATE TABLE IF NOT EXISTS dossiers (
   statut TEXT NOT NULL DEFAULT 'Soumis',
   commission_statut TEXT,
   score INTEGER NOT NULL DEFAULT 0,
+  rang_loterie INTEGER,
   telephone TEXT, email TEXT, date_naissance TEXT, lieu_naissance TEXT,
   faculte TEXT, niveau TEXT, annee TEXT, adresse TEXT,
   boursier INTEGER NOT NULL DEFAULT 0,
@@ -232,6 +352,7 @@ CREATE TABLE IF NOT EXISTS paiements (
   recu TEXT NOT NULL UNIQUE,
   code TEXT NOT NULL UNIQUE,
   provider_ref TEXT,
+  cree_par INTEGER REFERENCES users(id),
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS commission_sessions (
@@ -306,6 +427,8 @@ CREATE TABLE IF NOT EXISTS tickets (
   signale_par TEXT NOT NULL, user_id INTEGER REFERENCES users(id),
   statut TEXT NOT NULL DEFAULT 'Signalé', priorite TEXT NOT NULL DEFAULT 'Normale',
   assigne_a TEXT NOT NULL DEFAULT '—', description TEXT NOT NULL, photo_id TEXT,
+  assigne_id INTEGER REFERENCES users(id), sla_cible TEXT, resolu_le TEXT,
+  satisfaction INTEGER, satisfaction_commentaire TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS maintenances (
@@ -334,6 +457,8 @@ CREATE TABLE IF NOT EXISTS documents_signes (
 ${SQL_ETATS_DES_LIEUX}
 ${SQL_VIE_CITE}
 ${SQL_ACTUALITES}
+${SQL_PILOTAGE}
+${SQL_P2}
 `
 
 type Row = Record<string, any>  
@@ -388,7 +513,7 @@ const g = globalThis as unknown as {
   __dcouPilote?: "sqlite" | "libsql"
   __dcouDistante?: boolean
 }
-const SCHEMA_VERSION = 11
+const SCHEMA_VERSION = 13
 
 /** Informations non sensibles sur le stockage, utiles au diagnostic de déploiement. */
 export function infoBase() {
@@ -495,6 +620,32 @@ function migrate(d: Db) {
 
   // v11 : actualités publiées par les responsables.
   d.exec(SQL_ACTUALITES)
+
+  // v12 : pilotage administratif (SLA, grand livre, clés, modèles, accès aux données, audit immuable).
+  for (const [table, colonne, definition] of [
+    ["tickets", "assigne_id", "INTEGER REFERENCES users(id)"],
+    ["tickets", "sla_cible", "TEXT"],
+    ["tickets", "resolu_le", "TEXT"],
+    ["tickets", "satisfaction", "INTEGER"],
+    ["tickets", "satisfaction_commentaire", "TEXT"],
+    ["paiements", "cree_par", "INTEGER REFERENCES users(id)"],
+    ["etats_des_lieux", "dommages", "INTEGER NOT NULL DEFAULT 0"],
+    ["etats_des_lieux", "caution_restituee", "INTEGER NOT NULL DEFAULT 0"],
+  ] as const)
+    if (!d.all<{ name: string }>(`PRAGMA table_info(${table})`).some((c) => c.name === colonne))
+      d.exec(`ALTER TABLE ${table} ADD COLUMN ${colonne} ${definition}`)
+  d.exec(SQL_PILOTAGE)
+  for (const [nom, canal, sujet, message] of [
+    ["Rappel de loyer", "SMS", "Rappel de loyer", "Bonjour, votre loyer de la cité universitaire reste à régulariser. Merci de vous rapprocher de la DCOU."],
+    ["Chambre attribuée", "SMS + Email", "Votre chambre a été attribuée", "Votre demande de logement a été retenue. Consultez votre espace pour connaître votre chambre et effectuer le paiement."],
+    ["Maintenance résolue", "Email", "Votre panne a été traitée", "Le signalement que vous avez déposé a été résolu. Merci de votre patience."],
+  ] as const)
+    d.run("INSERT OR IGNORE INTO modeles_message (nom, canal, sujet, message) VALUES (?, ?, ?, ?)", nom, canal, sujet, message)
+
+  // v13 : services P2 (coffre-fort documentaire, front desk, attente/loterie, colocation, incidents, actifs, accessibilité).
+  if (!d.all<{ name: string }>("PRAGMA table_info(dossiers)").some((c) => c.name === "rang_loterie"))
+    d.exec("ALTER TABLE dossiers ADD COLUMN rang_loterie INTEGER")
+  d.exec(SQL_P2)
 }
 
 /**

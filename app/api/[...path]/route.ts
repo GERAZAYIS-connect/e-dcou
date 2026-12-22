@@ -4,6 +4,8 @@ import "@/lib/server/routes/modules"
 import "@/lib/server/routes/vie-cite"
 import "@/lib/server/routes/historique"
 import "@/lib/server/routes/actualites"
+import "@/lib/server/routes/pilotage"
+import "@/lib/server/routes/p2"
 import { handle } from "@/lib/server/http"
 
 export const runtime = "nodejs"

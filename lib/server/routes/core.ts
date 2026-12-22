@@ -18,6 +18,7 @@ import { signerRecu, documentParCode, recuPayload, signatureValide, type RecuSig
 import { limiter, reinitialiserLimite } from "../rate-limit"
 import { genererSecretTotp, otpauthUrl, verifierTotp } from "../totp"
 import { chiffrerFichier, dechiffrerFichier } from "../crypto-fichiers"
+import { journaliserAcces } from "../acces"
 import { calculateDynamicScore, estimerDistance } from "../../scoring"
 import {
   ACCES, categoriesArchives, DEPARTEMENTS, INSTRUCTION, REGIONS,
@@ -194,6 +195,7 @@ function fichierLisible(c: Ctx, f: Record<string, any>): boolean {
 route("GET", "/files/:id", "auth", (c) => {
   const f = c.db.get("SELECT * FROM files WHERE id = ?", c.params.id)
   if (!f || !fichierLisible(c, f)) fail(404, "Fichier introuvable.")
+  journaliserAcces(c, "lecture", "fichier", f.nom)
   const data = dechiffrerFichier(c.db, fs.readFileSync(path.join(UPLOAD_DIR, f.chemin)))
   return new Response(new Uint8Array(data), {
     headers: {
@@ -269,7 +271,11 @@ route("GET", "/dossiers", "auth", (c) => {
   return rows.map((r) => toDossier(c.db, r))
 })
 
-route("GET", "/dossiers/:numero", "auth", (c) => toDossier(c.db, dossierAccessible(c, c.params.numero)))
+route("GET", "/dossiers/:numero", "auth", (c) => {
+  const d = dossierAccessible(c, c.params.numero)
+  journaliserAcces(c, "lecture", "dossier", d.numero)
+  return toDossier(c.db, d)
+})
 
 route("POST", "/dossiers", ["ETUDIANT"], (c) => {
   const p = getParametres(c.db)
@@ -695,8 +701,8 @@ route("POST", "/paiements", ["ETUDIANT", ...COMPTA], async (c) => {
     if (c.db.get("SELECT 1 FROM paiements WHERE dossier = ? AND montant = ? AND moyen = ? AND statut <> 'Échoué' AND created_at > datetime('now', '-30 seconds')", d.numero, montant, moyen))
       fail(409, "Un paiement identique vient d'être enregistré. Patientez avant de réessayer.")
     c.db.run(
-      "INSERT INTO paiements (ref, dossier, moyen, telephone, montant, statut, motif, recu, code, provider_ref) VALUES (?, ?, ?, ?, ?, 'En cours', ?, ?, ?, NULL)",
-      ref, d.numero, moyen, telephone ? `+237 ${telephone}` : null, montant, `Loyer chambre ${courant.chambre}`, recu, code,
+      "INSERT INTO paiements (ref, dossier, moyen, telephone, montant, statut, motif, recu, code, provider_ref, cree_par) VALUES (?, ?, ?, ?, ?, 'En cours', ?, ?, ?, NULL, ?)",
+      ref, d.numero, moyen, telephone ? `+237 ${telephone}` : null, montant, `Loyer chambre ${courant.chambre}`, recu, code, c.user.id,
     )
   })
 
@@ -732,6 +738,7 @@ function reglerEnCours(c: Ctx, ref: string, statut: "Confirmé" | "Échoué") {
   const p = c.db.get("SELECT * FROM paiements WHERE ref = ?", ref)
   if (!p) fail(404, "Transaction introuvable.")
   if (p.statut !== "En cours") fail(409, "Seul un paiement en cours peut être validé ou rejeté.")
+  if (c.user && p.cree_par === c.user.id) fail(403, "Un agent ne peut pas valider son propre versement.")
   if (statut === "Confirmé") {
     const d = getDossierRow(c.db, p.dossier)
     if (p.montant > d.total - payeDe(c.db, p.dossier)) fail(409, "Ce versement dépasse le solde restant du dossier.")

@@ -10,16 +10,16 @@ Légende : `OK` fait · `EN COURS` en cours · `A FAIRE` à faire · `EXTERNE` n
 
 | Domaine | État | Commentaire |
 | :--- | :---: | :--- |
-| Frontend Next.js 16 / Tailwind v4 | OK | 33 pages, espaces étudiant et DCOU, actualités publiques. |
-| API et règles métier | OK | 86 routes, RBAC, audit, validation serveur. |
-| Base SQLite (`node:sqlite`) / libSQL | OK | Schéma v11, migrations, seed et réplique Turso optionnelle via `DCOU_DATABASE_URL`. |
+| Frontend Next.js 16 / Tailwind v4 | OK | 36 pages, espaces étudiant et DCOU, actualités publiques. |
+| API et règles métier | OK | 129 routes, RBAC, audit, validation serveur. |
+| Base SQLite (`node:sqlite`) / libSQL | OK | Schéma v13, migrations, seed et réplique Turso optionnelle via `DCOU_DATABASE_URL`. |
 | Auth et sessions | OK | Cookie `httpOnly`, `scrypt`, sessions en base, limitation de débit persistante, 2FA TOTP. |
-| Paiements et webhook | OK | Réservation atomique, HMAC horodaté, idempotence, validation comptable, reçu signé + QR. |
+| Paiements et webhook | OK | Réservation atomique, HMAC horodaté, idempotence, validation comptable, reçu signé + QR, séparation des tâches. |
 | Responsive étudiant | OK | 320–360 px vérifiés par Playwright ; 3D mobile contrôlée en navigateur headless. |
 | Intégrations réelles | EXTERNE | Mobile Money, SMS/email et OCR restent simulés derrière des interfaces. |
-| Build | OK | `next build` (33 pages + API) et `tsc --noEmit` passent. |
-| E2E API | OK | 214/214 sur base neuve. |
-| Tests unitaires / navigateur / charge | OK | Vitest 5/5, Playwright 11/11, charge 8 clients sans erreur. |
+| Build | OK | `next build` (36 pages + API) et `tsc --noEmit` passent. |
+| E2E API | OK | 240/240 sur base neuve. |
+| Tests unitaires / navigateur / charge | OK | Vitest 5/5, Playwright 14/14, charge 8 clients sans erreur. |
 | Lint | OK | ESLint configuré ; 0 erreur (avertissements de code existant). |
 
 ---
@@ -116,6 +116,8 @@ Légende : `OK` fait · `EN COURS` en cours · `A FAIRE` à faire · `EXTERNE` n
 | Équipe & accès en page séparée, paramètres en onglets | OK |
 | Actualités publiées par les responsables + historique multi-campagnes en lecture seule | OK |
 | Optimisation des interactions (3D plafonnée à 30 fps, invalidation ciblée) | OK |
+| Pilotage P1 (décisionnel, rapports, grand livre, clés, SLA, communication, sécurité, audit) | OK (MVP) |
+| Services P2 (coffre-fort documentaire, front desk, attente/loterie, colocation, incidents, actifs, accessibilité, PWA) | OK (MVP) |
 | Revue de `app/etudiant/fiche/page.tsx` (`dossiers[0]`) | OK (aucune correction nécessaire) |
 | Validation sur appareils mobiles réels | A FAIRE |
 
@@ -124,8 +126,8 @@ Légende : `OK` fait · `EN COURS` en cours · `A FAIRE` à faire · `EXTERNE` n
 ## 4. État de vérification (21 décembre 2026)
 
 - `tsc --noEmit` : 0 erreur.
-- `next build` : OK, **33 pages** + API.
-- `scripts/e2e-api.mjs` : **214 réussis / 0 échoué** sur base neuve.
+- `next build` : OK, **36 pages** + API.
+- `scripts/e2e-api.mjs` : **240 réussis / 0 échoué** sur base neuve.
   - Droits par rôle et cloisonnement.
   - Dépôt, pièces obligatoires, doublons, ajout après attribution.
   - Fichiers commission avant/après transmission, comptable/concierge, chiffrement au repos et déchiffrement à la lecture.
@@ -138,7 +140,7 @@ Légende : `OK` fait · `EN COURS` en cours · `A FAIRE` à faire · `EXTERNE` n
   - Limitation de débit persistante, renouvellement, recours, activités, tickets.
   - Archives, paramètres, équipe, cités/bâtiments, audit, CSRF, déconnexion.
 - `pnpm test` : **5 tests Vitest** (TOTP, scoring).
-- `pnpm test:e2e` : **11 tests Playwright** (accueil, connexion, rôles, 320–360 px, 3D mobile, bâtiment hors seed, vie de la cité, popups, équipe/onglets, actualités, historique).
+- `pnpm test:e2e` : **14 tests Playwright** (accueil, connexion, rôles, 320–360 px, 3D mobile, bâtiment hors seed, vie de la cité, popups, équipe/onglets, actualités, historique).
 - `pnpm test:charge` : 8 clients concurrents sur `/api/dashboard`, 0 erreur (mesure locale indicative).
 - `pnpm lint` : 0 erreur (avertissements sur du code existant).
 - `pnpm install --frozen-lockfile` : OK.

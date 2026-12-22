@@ -1,0 +1,13 @@
+{
+  "name": "Cités universitaires UY1",
+  "short_name": "Cités UY1",
+  "description": "Logement étudiant, dossiers, paiements et vie des cités de l'Université de Yaoundé I.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ff6725",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/apple-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}

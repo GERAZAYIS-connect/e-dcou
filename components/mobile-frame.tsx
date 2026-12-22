@@ -14,6 +14,7 @@ import {
   Scale,
   ClipboardCheck,
   Megaphone,
+  HeartHandshake,
   LogOut,
   Plus,
 } from "lucide-react"
@@ -52,6 +53,7 @@ const sectionsDesktop: { label: string; items: { label: string; href: string; ic
     items: [
       { label: "Activités", href: "/etudiant/activites", icon: CalendarDays },
       { label: "Vie de la cité", href: "/etudiant/vie-cite", icon: Megaphone },
+      { label: "Services & vie résidentielle", href: "/etudiant/services", icon: HeartHandshake },
       { label: "Signaler une panne", href: "/etudiant/signalement", icon: Wrench },
     ],
   },

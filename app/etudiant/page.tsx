@@ -23,6 +23,7 @@ import {
   Scale,
   Wrench,
   Megaphone,
+  HeartHandshake,
 } from "lucide-react"
 import { RoomCanvas3D } from "@/components/three/room-canvas"
 import { StatusBadge } from "@/components/shared/status-badge"
@@ -335,6 +336,21 @@ export default function EtudiantPage() {
           <div className="flex flex-1 flex-col">
             <p className="font-semibold tracking-tight">Vie de la cité</p>
             <p className="text-sm text-muted-foreground">Délégués, nettoyage des week-ends, annonces</p>
+          </div>
+          <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
+        </Link>
+
+        {/* Services & vie résidentielle */}
+        <Link
+          href="/etudiant/services"
+          className="flex items-center gap-4 rounded-3xl border border-border bg-card p-5 transition-colors hover:bg-accent"
+        >
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-secondary text-secondary-foreground">
+            <HeartHandshake className="h-5 w-5" strokeWidth={1.75} />
+          </div>
+          <div className="flex flex-1 flex-col">
+            <p className="font-semibold tracking-tight">Services & vie résidentielle</p>
+            <p className="text-sm text-muted-foreground">Documents, colocation, incidents, accessibilité</p>
           </div>
           <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
         </Link>

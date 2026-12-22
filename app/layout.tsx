@@ -1,6 +1,7 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import { EB_Garamond, Geist, Geist_Mono } from 'next/font/google'
+import { PwaRegister } from '@/components/pwa-register'
 import './globals.css'
 
 const geistSans = Geist({ variable: '--font-geist-sans', subsets: ['latin'] })
@@ -11,9 +12,10 @@ const geistMono = Geist_Mono({
 })
 
 export const metadata: Metadata = {
-  title: 'Cités universitaires UY1 — Logement étudiant',
+  title: 'Cités universitaires UY1 – Logement étudiant',
   description: 'Demander une chambre en cité universitaire à l\'Université de Yaoundé I, suivre son dossier et payer son loyer en ligne.',
   generator: 'v0.app',
+  manifest: '/manifest.webmanifest',
   icons: {
     icon: [
       {
@@ -50,6 +52,7 @@ export default function RootLayout({
     <html lang="fr" className={`${geistSans.variable} ${geistMono.variable} ${garamond.variable} bg-background`}>
       <body className="font-sans antialiased">
         {children}
+        <PwaRegister />
         {process.env.VERCEL === '1' && <Analytics />}
       </body>
     </html>

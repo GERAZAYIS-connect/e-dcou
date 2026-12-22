@@ -129,5 +129,64 @@ test("historique : consultation en lecture seule", async ({ page }) => {
   await expect(page).toHaveURL(/\/dcou$/)
   await page.goto("/dcou/historique")
   await expect(page.getByRole("heading", { name: "Historique des campagnes", level: 1 })).toBeVisible()
-  await expect(page.getByText("Lecture seule")).toBeVisible()
+  await expect(page.getByText("Lecture seule", { exact: true })).toBeVisible()
+})
+
+test("pilotage P1 : les huit volets se chargent", async ({ page }) => {  await connecter(page, "d.abena@dcou.uy1.cm")
+  await expect(page).toHaveURL(/\/dcou$/)
+  await page.goto("/dcou/pilotage")
+  await expect(page.getByRole("heading", { name: "Pilotage administratif", level: 1 })).toBeVisible()
+  await expect(page.getByText("Taux d'occupation")).toBeVisible()
+
+  await page.getByRole("button", { name: "Rapports", exact: true }).click()
+  await expect(page.getByRole("button", { name: "CSV / Excel" })).toBeVisible()
+
+  await page.getByRole("button", { name: "Grand livre", exact: true }).click()
+  await page.getByPlaceholder("Numéro de dossier (DCOU-2026-…)").fill("DCOU-2026-04901")
+  await page.getByRole("button", { name: "Charger" }).click()
+  await expect(page.getByText("Total dû")).toBeVisible()
+
+  await page.getByRole("button", { name: "Clés", exact: true }).click()
+  await page.getByRole("button", { name: "Remettre une clé" }).click()
+  await expect(page.getByRole("heading", { name: "Remettre une clé" })).toBeVisible()
+  await page.getByLabel("Fermer").click()
+
+  await page.getByRole("button", { name: "Maintenance SLA", exact: true }).click()
+  await expect(page.getByRole("button", { name: "Gérer" }).first()).toBeVisible()
+
+  await page.getByRole("button", { name: "Communication", exact: true }).click()
+  await expect(page.getByRole("button", { name: "Nouveau modèle" })).toBeVisible()
+
+  await page.getByRole("button", { name: "Sécurité", exact: true }).click()
+  await expect(page.getByText("Matrice des permissions")).toBeVisible()
+
+  await page.getByRole("button", { name: "Audit", exact: true }).click()
+  await expect(page.getByRole("button", { name: "Filtrer" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Exporter CSV" })).toBeVisible()
+})
+
+test("P2 : les services admin et étudiant se chargent", async ({ page }) => {
+  await connecter(page, "d.abena@dcou.uy1.cm")
+  await expect(page).toHaveURL(/\/dcou$/)
+  await page.goto("/dcou/p2")
+  await expect(page.getByRole("heading", { name: "Services P2", level: 1 })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Déposer un document" })).toBeVisible()
+  for (const [onglet, texte] of [
+    ["Front desk", "Nouvelle entrée"],
+    ["Attente & choix", "Tirer la loterie"],
+    ["Actifs", "Ajouter un actif"],
+    ["PWA", "Application mobile / hors ligne"],
+  ] as const) {
+    await page.getByRole("button", { name: onglet, exact: true }).click()
+    await expect(page.getByText(texte).first()).toBeVisible()
+  }
+
+  await page.goto("/connexion")
+  await page.getByLabel("Matricule ou adresse email").fill("21A0457UY1")
+  await page.getByLabel("Mot de passe").fill("dcou2025")
+  await page.locator("form").getByRole("button", { name: "Se connecter" }).click()
+  await expect(page).toHaveURL(/\/etudiant/)
+  await page.goto("/etudiant/services")
+  await expect(page.getByRole("heading", { name: "Services & vie résidentielle", level: 1 })).toBeVisible()
+  await expect(page.getByText("Documents").first()).toBeVisible()
 })

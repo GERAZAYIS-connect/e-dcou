@@ -548,6 +548,74 @@ const mandatId = r.data.mesMandats[0].id
 r = await concA("PATCH", `/vie-cite/mandats/${mandatId}`, { actif: false })
 check("concierge : mandat révoqué", r.status === 200, r)
 
+// ── Pilotage administratif P1 ──
+r = await admin("GET", "/pilotage/decisionnel")
+check("pilotage : KPIs décisionnels", r.status === 200 && r.data.kpis.length >= 5 && r.data.repartition.length > 0, r)
+r = await admin("GET", "/pilotage/rapports/nominatif")
+check("pilotage : rapport nominatif", r.status === 200 && r.data.entetes.length > 0 && r.data.lignes.length > 0, r)
+r = await admin("GET", `/pilotage/grand-livre/${numAline}`)
+check("pilotage : grand livre par dossier", r.status === 200 && r.data.dossier === numAline, r)
+r = await admin("POST", "/pilotage/charges", { dossier: numAline, type: "Pénalité", libelle: "Test P1", montant: 1000 })
+check("pilotage : charge ajoutée", r.status === 200 && r.data.montant === 1000, r)
+const chargeId = r.data.id
+r = await admin("PATCH", `/pilotage/charges/${chargeId}`, { statut: "Payé" })
+check("pilotage : charge réglée", r.status === 200 && r.data.statut === "Payé", r)
+r = await concA("POST", "/pilotage/cles", { dossier: numAline, numeroCle: "TEST-P1", type: "Chambre", caution: 5000 })
+check("pilotage : clé remise", r.status === 200 && r.data.numeroCle === "TEST-P1", r)
+const cleId = r.data.id
+r = await concA("PATCH", `/pilotage/cles/${cleId}`, { action: "restituer" })
+check("pilotage : clé restituée", r.status === 200 && !!r.data.restitutionLe, r)
+r = await admin("GET", "/pilotage/maintenance")
+const ticketId = r.data[0]?.id
+if (ticketId) {
+  r = await admin("PATCH", `/pilotage/maintenance/${ticketId}`, { slaCible: "2026-12-31 18:00", statut: "En cours" })
+  check("pilotage : SLA du ticket mis à jour", r.status === 200, r)
+}
+r = await admin("POST", "/pilotage/modeles", { nom: `Modèle ${Date.now()}`, canal: "SMS", sujet: "Test", message: "Message" })
+check("pilotage : modèle de message créé", r.status === 200 && !!r.data.id, r)
+const modeleId = r.data.id
+r = await admin("DELETE", `/pilotage/modeles/${modeleId}`)
+check("pilotage : modèle de message supprimé", r.status === 200, r)
+r = await admin("GET", "/pilotage/securite")
+check("pilotage : matrice de permissions", r.status === 200 && r.data.permissions.length > 0, r)
+r = await admin("GET", "/pilotage/audit?module=paiement")
+check("pilotage : audit filtrable", r.status === 200 && Array.isArray(r.data.items), r)
+
+// ── Services P2 ──
+r = await admin("POST", "/p2/documents", { dossier: numAline, nom: "Attestation test", type: "Attestation" })
+check("P2 : document déposé au coffre", r.status === 200 && r.data.statut === "Brouillon", r)
+const documentId = r.data.id
+r = await aline("POST", `/p2/documents/${documentId}/signer`)
+check("P2 : document signé par l'étudiante", r.status === 200 && r.data.statut === "Signé" && !!r.data.signature, r)
+r = await concA("GET", "/p2/front-desk")
+check("P2 : front desk concierge", r.status === 200 && Array.isArray(r.data.visiteurs), r)
+r = await concA("POST", "/p2/visiteurs", { nom: "Visiteur test", dossier: numAline, motif: "Test" })
+check("P2 : visiteur enregistré", r.status === 200 && !!r.data.id, r)
+const visiteurId = r.data.id
+r = await concA("PATCH", `/p2/visiteurs/${visiteurId}`)
+check("P2 : sortie du visiteur", r.status === 200, r)
+r = await admin("GET", "/p2/attente")
+check("P2 : liste d'attente", r.status === 200 && Array.isArray(r.data.items), r)
+r = await admin("POST", "/p2/loterie")
+check("P2 : loterie tirée", r.status === 200, r)
+r = await aline("POST", "/p2/colocations", { camaradeMatricule: mat, message: "Test P2" })
+check("P2 : demande de colocation", r.status === 200 && r.data.statut === "En attente", r)
+r = await aline("POST", "/p2/incidents", { type: "Bien-être", gravite: "Normale", description: "Test P2" })
+check("P2 : incident déclaré", r.status === 200 && !!r.data.id, r)
+const incidentId = r.data.id
+r = await admin("PATCH", `/p2/incidents/${incidentId}`, { statut: "Médiation", suivi: "Suivi test" })
+check("P2 : incident suivi", r.status === 200, r)
+r = await concA("POST", "/p2/actifs", { batiment: "A", chambre: "A-204", nom: "Lit test", categorie: "Mobilier", valeur: 1000 })
+check("P2 : actif inventorié", r.status === 200 && !!r.data.id, r)
+const actifId = r.data.id
+r = await concA("PATCH", `/p2/actifs/${actifId}`, { etat: "Usé" })
+check("P2 : actif mis à jour", r.status === 200 && r.data.etat === "Usé", r)
+r = await aline("POST", "/p2/besoins", { type: "Handicap", description: "Test accessibilité", contactUrgence: "690000000" })
+check("P2 : besoin spécifique déclaré", r.status === 200 && !!r.data.id, r)
+const besoinId = r.data.id
+r = await concA("PATCH", `/p2/besoins/${besoinId}`, { statut: "Pris en compte" })
+check("P2 : besoin pris en compte", r.status === 200, r)
+
 for (let i = 0; i < 5; i++) await anon("POST", "/auth/login", { identifiant: "limite-e2e@test.local", motDePasse: "mauvais" })
 r = await anon("POST", "/auth/login", { identifiant: "limite-e2e@test.local", motDePasse: "mauvais" })
 check("limitation de débit persistante (429)", r.status === 429, r.status)

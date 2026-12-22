@@ -17,7 +17,7 @@ export const roleLabels: Record<Role, string> = {
 
 export type Section =
   | "apercu" | "dossiers" | "commission" | "renouvellements" | "chambres" | "paiements"
-  | "infrastructures" | "notifications" | "activites" | "archives" | "parametres" | "etatsLieux" | "vieCite" | "equipe" | "historique" | "actualites"
+  | "infrastructures" | "notifications" | "activites" | "archives" | "parametres" | "etatsLieux" | "vieCite" | "equipe" | "historique" | "actualites" | "pilotage" | "p2"
 
 /** Source unique des droits de lecture, appliquée par l'API et par la navigation. */
 export const ACCES: Record<Section, Role[]> = {
@@ -37,6 +37,8 @@ export const ACCES: Record<Section, Role[]> = {
   equipe: ["ADMIN"],
   historique: ["ADMIN", "GESTIONNAIRE", "COMMISSION", "COMPTABLE"],
   actualites: ["ADMIN", "GESTIONNAIRE", "CONCIERGE"],
+  pilotage: ["ADMIN", "GESTIONNAIRE", "COMPTABLE", "COMMISSION"],
+  p2: ["ADMIN", "GESTIONNAIRE", "CONCIERGE"],
 }
 
 export const peut = (role: Role | undefined, section: Section) => !!role && ACCES[section].includes(role)
@@ -874,4 +876,218 @@ export interface ActualiteItem {
 export interface ActualitesGestion {
   items: ActualiteItem[]
   batiments: { code: string; nom: string }[]
+}
+
+// ── Pilotage administratif (P1) ────────────────────────────
+
+export interface PilotageKpi {
+  label: string
+  valeur: string
+  detail?: string
+}
+
+export interface PilotageDecisionnel {
+  annees: string[]
+  annee: string
+  batiment: string
+  batiments: { code: string; nom: string }[]
+  kpis: PilotageKpi[]
+  repartition: { label: string; valeur: number }[]
+  recettesMensuelles: { mois: string; montant: number }[]
+  occupationBatiments: { code: string; occupe: number; total: number }[]
+}
+
+export interface RapportData {
+  titre: string
+  entetes: string[]
+  lignes: string[][]
+  genereLe: string
+}
+
+export interface ChargeItem {
+  id: string
+  dossier: string
+  type: string
+  libelle: string
+  montant: number
+  statut: string
+  echeance?: string
+  reference?: string
+  createdAt: string
+}
+
+export interface GrandLivreData {
+  dossier: string
+  etudiant: string
+  matricule: string
+  chambre?: string
+  totalDu: number
+  totalPaye: number
+  solde: number
+  charges: ChargeItem[]
+  paiements: { ref: string; montant: number; statut: string; moyen: string; recu: string; date: string; providerRef?: string }[]
+  echeancier: { echeance: string; montant: number; statut: string }[]
+}
+
+export interface CleItem {
+  id: string
+  dossier: string
+  etudiant: string
+  chambre?: string
+  numeroCle: string
+  type: string
+  remiseLe?: string
+  restitutionLe?: string
+  etat: string
+  caution: number
+}
+
+export interface MaintenanceSlaItem {
+  id: string
+  titre: string
+  cite: string
+  priorite: string
+  statut: string
+  assigneA: string
+  slaCible?: string
+  enRetard: boolean
+  satisfaction?: number
+  satisfactionCommentaire?: string
+  creeLe: string
+  resoluLe?: string
+}
+
+export interface ModeleMessageItem {
+  id: string
+  nom: string
+  canal: string
+  sujet: string
+  message: string
+}
+
+export interface AccesDonneeItem {
+  id: string
+  acteur: string
+  action: string
+  ressource: string
+  reference?: string
+  createdAt: string
+}
+
+export interface SecuriteData {
+  permissions: { section: string; roles: string[] }[]
+  acces: AccesDonneeItem[]
+  conservation: { annees: number; eligibles: number }
+}
+
+export interface AuditDonnees {
+  items: AuditItem[]
+  acteurs: string[]
+  actions: string[]
+}
+
+// ── Services P2 ──────────────────────────────────────────
+
+export interface DocumentCoffreItem {
+  id: string
+  dossier: string
+  etudiant: string
+  nom: string
+  type: string
+  version: number
+  statut: string
+  fileId?: string
+  signature?: string
+  signePar?: string
+  signeLe?: string
+  createdAt: string
+}
+
+export interface VisiteurItem {
+  id: string
+  nom: string
+  telephone?: string
+  motif: string
+  dossier?: string
+  badge?: string
+  entreeLe: string
+  sortieLe?: string
+}
+
+export interface ColisItem {
+  id: string
+  dossier?: string
+  description: string
+  recuLe: string
+  retireLe?: string
+  retirePar?: string
+}
+
+export interface RendezVousItem {
+  id: string
+  dossier?: string
+  motif: string
+  date: string
+  heure: string
+  statut: string
+}
+
+export interface AttenteItem {
+  numero: string
+  etudiant: string
+  matricule: string
+  score: number
+  rangLoterie?: number
+  typeChambre: string
+  cite: string
+  chambre?: string
+}
+
+export interface ColocationItem {
+  id: string
+  dossier: string
+  etudiant: string
+  matricule: string
+  camaradeMatricule: string
+  message: string
+  statut: string
+  createdAt: string
+}
+
+export interface IncidentItem {
+  id: string
+  dossier?: string
+  etudiant?: string
+  type: string
+  gravite: string
+  description: string
+  statut: string
+  suivi?: string
+  createdAt: string
+}
+
+export interface ActifItem {
+  id: string
+  batiment?: string
+  chambre?: string
+  nom: string
+  categorie: string
+  numeroSerie?: string
+  etat: string
+  valeur: number
+  dateAcquisition?: string
+  garantieFin?: string
+  statut: string
+  notes?: string
+}
+
+export interface BesoinSpecifiqueItem {
+  id: string
+  dossier?: string
+  etudiant: string
+  type: string
+  description: string
+  contactUrgence?: string
+  statut: string
+  createdAt: string
 }

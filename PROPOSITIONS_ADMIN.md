@@ -15,6 +15,8 @@
 
 ### P1 — Fort impact, faisable à court terme
 
+> **Statut au 21 décembre 2026 : MVP livré** dans `/dcou/pilotage` (décisionnel, rapports, grand livre, clés, maintenance SLA, modèles de communication, sécurité/conservation, audit filtrable). Reste à approfondir : réconciliation Mobile Money automatique, photos d'inventaire et restitution de caution dans le grand livre, segmentation fine des communications, matrice de permissions éditable.
+
 | Fonction | Valeur pour l'administration | Complexité |
 |---|---|---|
 | **Tableau de bord décisionnel** filtrable par campagne et bâtiment : occupation, recettes, créances, taux de rotation, délais de traitement | Piloter sans exporter de tableurs ; repérer les bâtiments saturés ou les impayés | Moyenne |
@@ -27,6 +29,8 @@
 | **Journal d'audit filtrable** (acteur, action, date, module, dossier) avec export | Enquêter rapidement sur une modification ou un incident | Faible |
 
 ### P2 — Moyen terme
+
+> **Statut au 21 décembre 2026 : MVP livré** dans `/dcou/p2` et `/etudiant/services` (coffre-fort documentaire signé, front desk, attente/loterie/choix, colocation, incidents, actifs, accessibilité, PWA). Reste à approfondir : matching de colocation automatique, photos d'inventaire, workflow de loterie côté étudiant et files d'attente hors ligne.
 
 - **Gestion documentaire** : modèles de documents, e-signature, coffre-fort de pièces vérifiées et versions.
 - **Front desk** : visiteurs, colis, clés, serrure, rendez-vous, sorties autorisées.
