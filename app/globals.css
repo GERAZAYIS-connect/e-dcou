@@ -251,3 +251,10 @@ html {
     letter-spacing: -0.01em;
   }
 }
+
+/* Sections sous la ligne de flottaison : le navigateur peut différer leur rendu. */
+.differe {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 720px;
+}
+

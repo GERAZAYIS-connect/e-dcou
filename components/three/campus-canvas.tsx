@@ -21,7 +21,7 @@ export const defaultBuildings: BuildingData[] = [
   { code: "I", name: "Bâtiment I", cite: "Nouvelle Cité Universitaire", type: "Commune", occupancy: 0, totalBeds: 60, occupiedBeds: 0, levels: 3, concierge: "Mme Hélène Nkoa" },
 ]
 
-interface CampusCanvas3DProps {
+export interface CampusCanvas3DProps {
   onSelectBuilding?: (building: BuildingData | null) => void
   selectedCode?: string | null
   className?: string

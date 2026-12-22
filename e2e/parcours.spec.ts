@@ -11,6 +11,14 @@ async function sansDebordement(page: Page) {
   return page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)
 }
 
+test("accueil mobile : la 3D n'est chargée qu'à l'approche du viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto("/")
+  await expect(page.locator("#campus canvas")).toHaveCount(0)
+  await page.locator("#campus").scrollIntoViewIfNeeded()
+  await expect(page.locator("#campus canvas").first()).toBeVisible({ timeout: 20_000 })
+})
+
 test("connexion administrateur et tableau de bord", async ({ page }) => {
   await connecter(page, "d.abena@dcou.uy1.cm")
   await expect(page).toHaveURL(/\/dcou$/)

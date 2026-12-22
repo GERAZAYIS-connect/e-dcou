@@ -5,7 +5,7 @@ import {
   ArrowUpRight, Building2, CalendarDays, Check, CreditCard, FileUp, FolderSearch, KeyRound, RefreshCw, Scale,
   ShieldCheck, Wrench,
 } from "lucide-react"
-import { CampusCanvas3D } from "@/components/three/campus-canvas"
+import { CampusCanvas3DLazy } from "@/components/three/campus-canvas-lazy"
 import { db } from "@/lib/server/db"
 import { campagneEstOuverte, dateDuJour, getParametres, listBatiments } from "@/lib/server/domain"
 
@@ -188,7 +188,7 @@ export default function Home() {
         </section>
 
         {/* Démarches : trois temps, donc numérotés */}
-        <section id="demarches" className="mx-auto max-w-[1400px] scroll-mt-24 px-5 py-20 lg:px-10">
+        <section id="demarches" className="differe mx-auto max-w-[1400px] scroll-mt-24 px-5 py-20 lg:px-10">
           <div className="mx-auto max-w-3xl text-center">
             <h2 className={h2}>
               Comment obtenir <em>votre chambre</em> <Etoile />
@@ -215,7 +215,7 @@ export default function Home() {
         </section>
 
         {/* Cités, bâtiments et concierges */}
-        <section id="cites" className="mx-auto max-w-[1400px] scroll-mt-24 px-5 pb-20 lg:px-10">
+        <section id="cites" className="differe mx-auto max-w-[1400px] scroll-mt-24 px-5 pb-20 lg:px-10">
           <div className="flex flex-wrap items-end justify-between gap-5">
             <div>
               <h2 className={h2}>
@@ -279,7 +279,7 @@ export default function Home() {
         </section>
 
         {/* Calendrier de la campagne, sur fond pêche */}
-        <section id="calendrier" className="scroll-mt-24 bg-brand-soft">
+        <section id="calendrier" className="differe scroll-mt-24 bg-brand-soft">
           <div className="mx-auto max-w-[1400px] px-5 py-20 lg:px-10">
             <h2 className={h2}>
               Les dates <em>à retenir</em> <Etoile />
@@ -335,7 +335,7 @@ export default function Home() {
         </section>
 
         {/* Pièces à préparer et loyers */}
-        <section id="pieces" className="mx-auto max-w-[1400px] scroll-mt-24 px-5 py-20 lg:px-10">
+        <section id="pieces" className="differe mx-auto max-w-[1400px] scroll-mt-24 px-5 py-20 lg:px-10">
           <div className="grid gap-12 lg:grid-cols-2 lg:items-center">
             <div>
               <h2 className={h2}>
@@ -389,13 +389,13 @@ export default function Home() {
             Repérez <em>votre bâtiment</em> <Etoile />
           </h2>
           <p className="mb-8 mt-3 text-lg text-muted-foreground">Sélectionnez un bâtiment pour le voir de près, étage par étage.</p>
-          <CampusCanvas3D registre={batiments} />
+          <CampusCanvas3DLazy registre={batiments} />
         </section>
         )}
 
         {/* Actualités */}
         {actualites.length > 0 && (
-          <section className="mx-auto max-w-[1400px] px-5 pb-20 lg:px-10">
+          <section className="differe mx-auto max-w-[1400px] px-5 pb-20 lg:px-10">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <h2 className={h2}>Actualités <em>des cités</em> <Etoile /></h2>
               <Link href="/actualites" className="text-sm font-medium text-brand hover:underline">Toutes les actualités</Link>
@@ -414,7 +414,7 @@ export default function Home() {
         )}
 
         {/* Questions fréquentes */}
-        <section id="questions" className="mx-auto max-w-3xl scroll-mt-24 px-5 pb-20">
+        <section id="questions" className="differe mx-auto max-w-3xl scroll-mt-24 px-5 pb-20">
           <h2 className={`${h2} text-center`}>
             Questions <em>fréquentes</em> <Etoile />
           </h2>
