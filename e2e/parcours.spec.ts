@@ -11,24 +11,15 @@ async function sansDebordement(page: Page) {
   return page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)
 }
 
-test("accueil : menu demandé et un seul bouton Tableau de bord", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto("/")
-  const nav = page.getByRole("navigation", { name: "Menu principal" })
-  for (const label of ["Produit", "Tarifs", "Intégrations", "Blog", "Nouveautés", "Entreprise", "À propos", "Carrières", "Contact", "Sécurité"])
-    await expect(nav.getByRole("link", { name: label })).toBeVisible()
-  await expect(page.getByRole("link", { name: "Tableau de bord" })).toHaveCount(1)
-})
-
 test("connexion administrateur et tableau de bord", async ({ page }) => {
   await connecter(page, "d.abena@dcou.uy1.cm")
   await expect(page).toHaveURL(/\/dcou$/)
   await expect(page.getByRole("heading", { name: "Tableau de bord DCOU", level: 1 })).toBeVisible()
 })
 
-test("320 px : accueil, informations, connexion et vérification sans débordement horizontal", async ({ page }) => {
+test("320 px : accueil, connexion et vérification sans débordement horizontal", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 })
-  for (const chemin of ["/", "/informations", "/connexion", "/verification"]) {
+  for (const chemin of ["/", "/connexion", "/verification"]) {
     await page.goto(chemin)
     expect(await sansDebordement(page), `débordement sur ${chemin}`).toBe(true)
   }

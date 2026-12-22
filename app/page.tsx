@@ -40,19 +40,6 @@ const btnContour =
   "inline-flex items-center justify-center gap-2 rounded-[10px] border border-foreground px-6 py-3 text-sm font-medium transition-colors hover:border-brand hover:bg-brand hover:text-brand-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
 const h2 = "font-heading text-4xl font-medium leading-[1.1] sm:text-5xl lg:text-[3.5rem]"
 
-const menu = [
-  { nom: "Produit", ancre: "produit" },
-  { nom: "Tarifs", ancre: "tarifs" },
-  { nom: "Intégrations", ancre: "integrations" },
-  { nom: "Blog", ancre: "blog" },
-  { nom: "Nouveautés", ancre: "nouveautes" },
-  { nom: "Entreprise", ancre: "entreprise" },
-  { nom: "À propos", ancre: "a-propos" },
-  { nom: "Carrières", ancre: "carrieres" },
-  { nom: "Contact", ancre: "contact" },
-  { nom: "Sécurité", ancre: "securite" },
-]
-
 export default function Home() {
   const d = db()
   const { campagne, tarifs, options } = getParametres(d)
@@ -131,12 +118,12 @@ export default function Home() {
               <span className="text-[11px] text-muted-foreground">Œuvres universitaires</span>
             </span>
           </Link>
-          <nav aria-label="Menu principal" className="hidden items-center gap-5 text-sm font-medium xl:flex">
-            {menu.map((m) => (
-              <Link key={m.ancre} href={`/informations#${m.ancre}`} className="hover:text-brand">
-                {m.nom}
-              </Link>
-            ))}
+          <nav aria-label="Sections de la page" className="hidden items-center gap-8 text-[15px] font-medium lg:flex">
+            <a href="#demarches" className="hover:text-brand">Démarches</a>
+            <a href="#cites" className="hover:text-brand">Cités</a>
+            <a href="#calendrier" className="hover:text-brand">Calendrier</a>
+            <a href="#pieces" className="hover:text-brand">Pièces</a>
+            <a href="#questions" className="hover:text-brand">Questions</a>
           </nav>
           <div className="ml-auto flex items-center gap-3">
             <Link href="/etudiant" className={`${btnContour} !py-2.5`}>

@@ -15,7 +15,7 @@
 | **Authentification** | En place | Sessions en base, cookie `httpOnly`, mots de passe `scrypt`, limitation de débit persistante, 2FA TOTP. |
 | **Sécurité applicative** | Renforcée | RBAC centralisé, contrôle d'origine CSRF, cloisonnement des fichiers, webhook HMAC horodaté, fichiers chiffrés au repos. |
 | **Intégrations externes** | Interfaces + simulation | Mobile Money, SMS/email et OCR sont derrière des interfaces ; seuls les pilotes de simulation sont fournis. |
-| **Build de production** | OK | `next build` compile 30 pages + API ; `tsc --noEmit` sans erreur. |
+| **Build de production** | OK | `next build` compile 29 pages + API ; `tsc --noEmit` sans erreur. |
 | **Tests API** | OK | `scripts/e2e-api.mjs` : 214 vérifications réussies sur 214 sur une base neuve ; Vitest et Playwright complètent la couverture. |
 | **Responsive** | Validé en navigateur headless | Shell étudiant mobile/desktop ; 320–360 px et 3D mobile vérifiés par Playwright. Reste : appareils mobiles réels. |
 

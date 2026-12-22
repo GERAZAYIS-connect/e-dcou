@@ -10,14 +10,14 @@ Légende : `OK` fait · `EN COURS` en cours · `A FAIRE` à faire · `EXTERNE` n
 
 | Domaine | État | Commentaire |
 | :--- | :---: | :--- |
-| Frontend Next.js 16 / Tailwind v4 | OK | 30 pages, espace étudiant, DCOU et page d'informations. |
+| Frontend Next.js 16 / Tailwind v4 | OK | 29 pages, espaces étudiant et DCOU. |
 | API et règles métier | OK | 80 routes, RBAC, audit, validation serveur. |
 | Base SQLite (`node:sqlite`) / libSQL | OK | Schéma v10, migrations, seed et réplique Turso optionnelle via `DCOU_DATABASE_URL`. |
 | Auth et sessions | OK | Cookie `httpOnly`, `scrypt`, sessions en base, limitation de débit persistante, 2FA TOTP. |
 | Paiements et webhook | OK | Réservation atomique, HMAC horodaté, idempotence, validation comptable, reçu signé + QR. |
 | Responsive étudiant | OK | 320–360 px vérifiés par Playwright ; 3D mobile contrôlée en navigateur headless. |
 | Intégrations réelles | EXTERNE | Mobile Money, SMS/email et OCR restent simulés derrière des interfaces. |
-| Build | OK | `next build` (30 pages + API) et `tsc --noEmit` passent. |
+| Build | OK | `next build` (29 pages + API) et `tsc --noEmit` passent. |
 | E2E API | OK | 214/214 sur base neuve. |
 | Tests unitaires / navigateur / charge | OK | Vitest 5/5, Playwright 8/8, charge 8 clients sans erreur. |
 | Lint | OK | ESLint configuré ; 0 erreur (avertissements de code existant). |
@@ -120,7 +120,7 @@ Légende : `OK` fait · `EN COURS` en cours · `A FAIRE` à faire · `EXTERNE` n
 ## 4. État de vérification (21 décembre 2026)
 
 - `tsc --noEmit` : 0 erreur.
-- `next build` : OK, **30 pages** + API.
+- `next build` : OK, **29 pages** + API.
 - `scripts/e2e-api.mjs` : **214 réussis / 0 échoué** sur base neuve.
   - Droits par rôle et cloisonnement.
   - Dépôt, pièces obligatoires, doublons, ajout après attribution.

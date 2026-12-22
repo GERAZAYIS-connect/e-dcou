@@ -367,8 +367,15 @@ const g = globalThis as unknown as {
   __dcouSync?: () => void
   __dcouSyncAt?: number
   __dcouAdminFait?: boolean
+  __dcouPilote?: "sqlite" | "libsql"
+  __dcouDistante?: boolean
 }
 const SCHEMA_VERSION = 10
+
+/** Informations non sensibles sur le stockage, utiles au diagnostic de déploiement. */
+export function infoBase() {
+  return { pilote: g.__dcouPilote ?? "sqlite", distante: !!g.__dcouDistante, synchronisation: !!g.__dcouSync }
+}
 
 /**
  * Force la synchronisation de la réplique libSQL avec la base distante.
@@ -503,6 +510,8 @@ export function db(): Db {
     }
     const { raw, libsql, sync } = ouvrirBase(path.join(DATA_DIR, "dcou.db"))
     g.__dcouSync = sync
+    g.__dcouPilote = libsql ? "libsql" : "sqlite"
+    g.__dcouDistante = !!sync
     raw.exec(
       libsql
         ? "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;"

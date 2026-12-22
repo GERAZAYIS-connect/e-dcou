@@ -3,7 +3,7 @@
 import crypto from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { UPLOAD_DIR } from "../db"
+import { UPLOAD_DIR, infoBase } from "../db"
 import {
   audit, createSession, exiger, fail, fmtDate, hashPassword, int, json, oneOf, optStr, perimetre, route, sessionCookie, str,
   toSessionUser, verifyPassword, type Ctx,
@@ -82,7 +82,7 @@ route("GET", "/auth/me", "public", (c) => ({ user: c.user ?? null }))
 
 route("GET", "/health", "public", (c) => {
   c.db.get("SELECT 1")
-  return { ok: true, service: "dcou-digital-platform", uptime: Math.round(process.uptime()), node: process.version }
+  return { ok: true, service: "dcou-digital-platform", uptime: Math.round(process.uptime()), node: process.version, base: infoBase() }
 })
 
 route("PATCH", "/auth/me", "auth", (c) => {
