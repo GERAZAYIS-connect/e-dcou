@@ -2,15 +2,15 @@
 
 import { useEffect, useState } from "react"
 import { DcouShell } from "@/components/dcou-shell"
-import { useAudit, useChambres, useEquipe, useParametres, useSession, activer2fa, configurer2fa, desactiver2fa } from "@/lib/client/stores"
+import { useAudit, useChambres, useParametres, useSession, activer2fa, configurer2fa, desactiver2fa } from "@/lib/client/stores"
 import { errorMessage } from "@/lib/client/api"
 import { ModalDialog } from "@/components/shared/modal-dialog"
 import { ActionNotification } from "@/components/shared/action-notification"
 import { AvatarInitials } from "@/components/shared/avatar-initials"
 import { QrCode } from "@/components/shared/qr-code"
 import { Field, inputClass, PrimaryButton, Toggle } from "@/components/shared/form"
-import { Mail, Plus, LogOut, ScrollText, ShieldCheck } from "lucide-react"
-import { roleLabels, STAFF_ROLES, type Parametres, type Role } from "@/lib/types"
+import { Mail, LogOut, Plus, ScrollText, ShieldCheck } from "lucide-react"
+import { roleLabels, type Parametres } from "@/lib/types"
 
 const optionsLibelles: { cle: keyof Parametres["options"]; titre: string; description: string }[] = [
   { cle: "paiementMomo", titre: "Paiement Mobile Money", description: "Autoriser MTN MoMo et Orange Money dans l'espace étudiant" },
@@ -21,22 +21,20 @@ const optionsLibelles: { cle: keyof Parametres["options"]; titre: string; descri
 
 export default function ParametresPage() {
   const { user, logout, updateProfil } = useSession()
-  // La configuration, l'équipe et le journal d'audit ne concernent que l'administrateur.
+  // La configuration et le journal d'audit ne concernent que l'administrateur.
   const admin = user?.role === "ADMIN"
   const { parametres, enregistrer } = useParametres(admin)
-  const { equipe, inviter, modifier } = useEquipe(admin)
   const { cites, batiments, creerBatiment, modifierBatiment, supprimerBatiment, renommerCite, creerCite, supprimerCite } = useChambres(admin)
+  const [onglet, setOnglet] = useState<"general" | "residences" | "audit">("general")
   const [nouvelleCite, setNouvelleCite] = useState("")
   const [nouvelEtab, setNouvelEtab] = useState("")
   const [nouveauBat, setNouveauBat] = useState({ code: "", cite: "", type: "Commune", niveaux: 3, chambresParNiveau: 10 })
   const audit = useAudit(admin)
-  const conciergeDe = (code: string) => equipe.find((m) => m.actif && m.role === "CONCIERGE" && m.batiment === code)
 
   const [brouillon, setBrouillon] = useState<Parametres | null>(null)
   const [profil, setProfil] = useState<{ nom: string; prenom: string; telephone: string; motDePasse: string } | null>(null)
   const [deuxFa, setDeuxFa] = useState<{ secret: string; otpauthUrl: string } | null>(null)
   const [code2fa, setCode2fa] = useState("")
-  const [invitation, setInvitation] = useState<{ nom: string; prenom: string; email: string; role: Role; batiment?: string } | null>(null)
   const [retour, setRetour] = useState<{ type: "success" | "error" | "info"; message: string; detail?: string } | null>(null)
 
   useEffect(() => {
@@ -62,10 +60,22 @@ export default function ParametresPage() {
         <ActionNotification type={retour.type} message={retour.message} detail={retour.detail} onDismiss={() => setRetour(null)} />
       )}
 
+      <div className="mb-6 flex w-fit flex-wrap gap-1 rounded-full bg-secondary p-1">
+        {([["general", "Général"], ...(admin ? [["residences", "Cités & bâtiments"], ["audit", "Audit"]] : [])] as const).map(([cle, label]) => (
+          <button
+            key={cle}
+            onClick={() => setOnglet(cle as typeof onglet)}
+            className={`rounded-full px-4 py-1.5 text-xs font-medium transition-colors ${onglet === cle ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="flex flex-col gap-6 lg:col-span-2">
           {/* Profil */}
-          <section className="rounded-3xl border border-border bg-card p-5">
+          <section hidden={onglet !== "general"} className="rounded-3xl border border-border bg-card p-5">
             <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Profil</h3>
             {user && (
               <div className="mt-4 flex items-center gap-4">
@@ -96,7 +106,7 @@ export default function ParametresPage() {
           </section>
 
           {/* Double authentification */}
-          <section className="rounded-3xl border border-border bg-card p-5">
+          <section hidden={onglet !== "general"} className="rounded-3xl border border-border bg-card p-5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-secondary">
@@ -165,7 +175,7 @@ export default function ParametresPage() {
 
           {/* Campagne */}
           {admin && brouillon && (
-            <section className="rounded-3xl border border-border bg-card p-5">
+            <section hidden={onglet !== "general"} className="rounded-3xl border border-border bg-card p-5">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
                   Campagne d&apos;attribution
@@ -246,7 +256,7 @@ export default function ParametresPage() {
 
           {/* Établissements proposés dans la demande de chambre */}
           {admin && brouillon && (
-            <section className="rounded-3xl border border-border bg-card p-5">
+            <section hidden={onglet !== "general"} className="rounded-3xl border border-border bg-card p-5">
               <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Facultés et écoles</h3>
               <p className="mt-1 text-xs text-muted-foreground">Établissements de l&apos;université proposés à l&apos;étudiant dans sa demande de chambre.</p>
               <ul className="mt-4 flex flex-wrap gap-2">
@@ -282,7 +292,7 @@ export default function ParametresPage() {
           )}
 
           {/* Cités et bâtiments */}
-          <section hidden={!admin} className="rounded-3xl border border-border bg-card p-5">
+          <section hidden={!admin || onglet !== "residences"} className="rounded-3xl border border-border bg-card p-5">
             <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Cités et bâtiments</h3>
             <p className="mt-1 text-xs text-muted-foreground">
               Créez vos cités, puis rattachez-y les bâtiments. Cliquez sur le nom d&apos;une cité pour le modifier : il est mis à jour partout.
@@ -406,84 +416,11 @@ export default function ParametresPage() {
             </form>
           </section>
 
-          {/* Équipe */}
-          <section hidden={!admin} className="rounded-3xl border border-border bg-card p-5">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Équipe & accès</h3>
-              {admin && (
-                <button
-                  onClick={() => setInvitation({ nom: "", prenom: "", email: "", role: "GESTIONNAIRE" })}
-                  className="flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
-                >
-                  <Plus className="h-3.5 w-3.5" strokeWidth={2} />
-                  Inviter
-                </button>
-              )}
-            </div>
-            <ul className="mt-4 flex flex-col gap-2">
-              {equipe.map((m) => (
-                <li key={m.id} className={`flex items-center gap-3 rounded-2xl border border-border p-3 ${m.actif ? "" : "opacity-60"}`}>
-                  <AvatarInitials initials={m.initiales} size="md" />
-                  <div className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate text-sm font-medium leading-tight">{m.nom}</span>
-                    <span className="truncate text-xs text-muted-foreground">{m.email}</span>
-                  </div>
-                  {admin && m.id !== user?.id ? (
-                    <>
-                      {m.role === "CONCIERGE" && (
-                        <select
-                          value={m.batiment ?? ""}
-                          aria-label={`Bâtiment de ${m.nom}`}
-                          onChange={(e) => agir(() => modifier(m.id, { batiment: e.target.value }), `${m.nom} affecté au Bâtiment ${e.target.value}.`)}
-                          className="rounded-full border border-border bg-background px-3 py-1.5 text-xs outline-none"
-                        >
-                          {batiments.map((b) => (
-                            <option key={b.code} value={b.code}>
-                              Bât. {b.code}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                      <select
-                        value={m.role}
-                        aria-label={`Rôle de ${m.nom}`}
-                        onChange={(e) => {
-                          const role = e.target.value as Role
-                          // Un concierge doit recevoir un bâtiment : on propose le premier sans concierge actif.
-                          const libre = batiments.find((b) => !conciergeDe(b.code))?.code
-                          if (role === "CONCIERGE" && !libre)
-                            return setRetour({ type: "error", message: "Chaque bâtiment a déjà un concierge actif. Désactivez d'abord le compte à remplacer." })
-                          void agir(() => modifier(m.id, role === "CONCIERGE" ? { role, batiment: libre } : { role }), `Rôle de ${m.nom} mis à jour.`)
-                        }}
-                        className="rounded-full border border-border bg-background px-3 py-1.5 text-xs outline-none"
-                      >
-                        {STAFF_ROLES.map((r) => (
-                          <option key={r} value={r}>
-                            {roleLabels[r]}
-                          </option>
-                        ))}
-                      </select>
-                      <Toggle
-                        actif={m.actif}
-                        label={`Compte de ${m.nom} actif`}
-                        onChange={(actif) => agir(() => modifier(m.id, { actif }), actif ? "Compte réactivé." : "Compte désactivé.")}
-                      />
-                    </>
-                  ) : (
-                    <span className="text-xs text-muted-foreground">
-                      {roleLabels[m.role]}
-                      {m.batiment ? ` · Bât. ${m.batiment}` : ""}
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </section>
         </div>
 
         <div className="flex flex-col gap-6">
           {/* Journal d'audit */}
-          <section hidden={!admin} className="rounded-3xl border border-border bg-card p-5">
+          <section hidden={!admin || onglet !== "audit"} className="rounded-3xl border border-border bg-card p-5">
             <h3 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
               <ScrollText className="h-4 w-4" strokeWidth={1.75} />
               Journal d&apos;audit
@@ -556,75 +493,6 @@ export default function ParametresPage() {
         )}
       </ModalDialog>
 
-      {/* Invitation */}
-      <ModalDialog isOpen={!!invitation} onClose={() => setInvitation(null)} title="Inviter un membre de l'équipe">
-        {invitation && (
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault()
-              try {
-                const { motDePasseProvisoire } = await inviter(invitation)
-                setRetour({
-                  type: "info",
-                  message: `Compte créé pour ${invitation.prenom} ${invitation.nom}`,
-                  detail: `Mot de passe provisoire à lui transmettre : ${motDePasseProvisoire} — il ne sera plus affiché.`,
-                })
-              } catch (err) {
-                setRetour({ type: "error", message: errorMessage(err) })
-              }
-              setInvitation(null)
-            }}
-            className="flex flex-col gap-3 py-1"
-          >
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Prénom">
-                <input required value={invitation.prenom} onChange={(e) => setInvitation({ ...invitation, prenom: e.target.value })} className={inputClass} />
-              </Field>
-              <Field label="Nom">
-                <input required value={invitation.nom} onChange={(e) => setInvitation({ ...invitation, nom: e.target.value })} className={inputClass} />
-              </Field>
-            </div>
-            <Field label="Email professionnel">
-              <input required type="email" value={invitation.email} onChange={(e) => setInvitation({ ...invitation, email: e.target.value })} className={inputClass} />
-            </Field>
-            <Field label="Rôle">
-              <select value={invitation.role} onChange={(e) => setInvitation({ ...invitation, role: e.target.value as Role })} className={inputClass}>
-                {STAFF_ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {roleLabels[r]}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            {invitation.role === "CONCIERGE" && (
-              <Field label="Bâtiment dont il aura la charge">
-                <select
-                  required
-                  value={invitation.batiment ?? ""}
-                  onChange={(e) => setInvitation({ ...invitation, batiment: e.target.value })}
-                  className={inputClass}
-                >
-                  <option value="" disabled>
-                    Choisir un bâtiment…
-                  </option>
-                  {batiments.map((b) => {
-                    const actuel = conciergeDe(b.code)
-                    return (
-                      <option key={b.code} value={b.code} disabled={!!actuel}>
-                        {b.nom} — {b.cite}
-                        {actuel ? ` (déjà confié à ${actuel.nom})` : ""}
-                      </option>
-                    )
-                  })}
-                </select>
-              </Field>
-            )}
-            <PrimaryButton type="submit" className="mt-1">
-              Créer le compte
-            </PrimaryButton>
-          </form>
-        )}
-      </ModalDialog>
     </DcouShell>
   )
 }

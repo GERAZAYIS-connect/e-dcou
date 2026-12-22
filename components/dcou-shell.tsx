@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation"
 import {
   LayoutGrid,
   FolderOpen,
+  History,
   Building2,
   CreditCard,
   Settings,
@@ -20,6 +21,7 @@ import {
   Archive,
   ClipboardCheck,
   Megaphone,
+  Newspaper,
   LogOut,
   ShieldCheck,
   Lock,
@@ -33,6 +35,7 @@ const navSections: { label: string; items: { label: string; icon: typeof Home; h
     items: [
       { label: "Vue d'ensemble", icon: LayoutGrid, href: "/dcou", section: "apercu" },
       { label: "Dossiers", icon: FolderOpen, href: "/dcou/dossiers", section: "dossiers" },
+      { label: "Historique", icon: History, href: "/dcou/historique", section: "historique" },
       { label: "Commission", icon: Users, href: "/dcou/commission", section: "commission" },
       { label: "Renouvellements", icon: RefreshCw, href: "/dcou/renouvellements", section: "renouvellements" },
     ],
@@ -50,6 +53,7 @@ const navSections: { label: string; items: { label: string; icon: typeof Home; h
     label: "Communication",
     items: [
       { label: "Notifications", icon: Bell, href: "/dcou/notifications", section: "notifications" },
+      { label: "Actualités", icon: Newspaper, href: "/dcou/actualites", section: "actualites" },
       { label: "Activités", icon: CalendarDays, href: "/dcou/activites", section: "activites" },
       { label: "Vie des cités", icon: Megaphone, href: "/dcou/vie-cite", section: "vieCite" },
       { label: "Archives", icon: Archive, href: "/dcou/archives", section: "archives" },
@@ -57,7 +61,10 @@ const navSections: { label: string; items: { label: string; icon: typeof Home; h
   },
   {
     label: "Système",
-    items: [{ label: "Paramètres", icon: Settings, href: "/dcou/parametres", section: "parametres" }],
+    items: [
+      { label: "Équipe & accès", icon: Users, href: "/dcou/equipe", section: "equipe" },
+      { label: "Paramètres", icon: Settings, href: "/dcou/parametres", section: "parametres" },
+    ],
   },
 ]
 

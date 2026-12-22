@@ -48,6 +48,7 @@ export default function Home() {
   const libres = batiments.reduce((s, b) => s + Math.max(0, b.total - b.occupe), 0)
   // Une photo des cités déposée dans public/hero.jpg remplace la trame de façade du bandeau.
   const photo = fs.existsSync(path.join(process.cwd(), "public", "hero.jpg"))
+  const actualites = d.all("SELECT titre, resume, categorie, date_publication FROM actualites WHERE publie = 1 ORDER BY date_publication DESC, id DESC LIMIT 3")
 
   const aujourdhui = dateDuJour()
   const ouvert = campagneEstOuverte(campagne)
@@ -392,6 +393,26 @@ export default function Home() {
         </section>
         )}
 
+        {/* Actualités */}
+        {actualites.length > 0 && (
+          <section className="mx-auto max-w-[1400px] px-5 pb-20 lg:px-10">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <h2 className={h2}>Actualités <em>des cités</em> <Etoile /></h2>
+              <Link href="/actualites" className="text-sm font-medium text-brand hover:underline">Toutes les actualités</Link>
+            </div>
+            <div className="mt-8 grid gap-4 md:grid-cols-3">
+              {actualites.map((a) => (
+                <Link key={a.titre} href="/actualites" className="flex flex-col rounded-3xl border border-border bg-card p-5 transition-colors hover:bg-accent">
+                  <span className="w-fit rounded-full bg-brand/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-brand">{a.categorie}</span>
+                  <h3 className="mt-2 font-semibold leading-snug">{a.titre}</h3>
+                  <p className="mt-1 line-clamp-3 text-sm text-muted-foreground">{a.resume}</p>
+                  <span className="mt-3 text-[11px] text-muted-foreground/70">{jour(String(a.date_publication).slice(0, 10))}</span>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* Questions fréquentes */}
         <section id="questions" className="mx-auto max-w-3xl scroll-mt-24 px-5 pb-20">
           <h2 className={`${h2} text-center`}>
@@ -449,6 +470,7 @@ export default function Home() {
         </div>
         <div className="flex flex-col gap-2 sm:items-end">
           <Link href="/etudiant" className="font-medium hover:text-brand">Espace étudiant</Link>
+          <Link href="/actualites" className="font-medium hover:text-brand">Actualités des cités</Link>
           <Link href="/verification" className="font-medium hover:text-brand">Vérifier un reçu</Link>
           <Link href="/dcou" className="text-muted-foreground hover:text-brand">Accès du personnel</Link>
         </div>

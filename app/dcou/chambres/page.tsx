@@ -2,12 +2,13 @@
 
 import { useMemo, useState } from "react"
 import Link from "next/link"
+import dynamic from "next/dynamic"
 import { Progress } from "@/components/ui/progress"
 import { DcouShell } from "@/components/dcou-shell"
 import { useCampagne, useChambres, useSession } from "@/lib/client/stores"
 import { errorMessage } from "@/lib/client/api"
 import { Building2, DoorOpen, Wrench, Users, Plus, Trash2, Search, Phone } from "lucide-react"
-import { CampusCanvas3D, type BuildingData } from "@/components/three/campus-canvas"
+import type { BuildingData } from "@/components/three/campus-canvas"
 import { StatKpiCard } from "@/components/shared/stat-kpi-card"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { AvatarInitials } from "@/components/shared/avatar-initials"
@@ -16,6 +17,11 @@ import { ActionNotification } from "@/components/shared/action-notification"
 import { EmptyState } from "@/components/shared/empty-state"
 import { Field, inputClass, PrimaryButton } from "@/components/shared/form"
 import { INSTRUCTION, type ChambreItem } from "@/lib/types"
+
+const CampusCanvas3D = dynamic(
+  () => import("@/components/three/campus-canvas").then((m) => m.CampusCanvas3D),
+  { ssr: false, loading: () => <div className="h-72 w-full animate-pulse rounded-2xl bg-secondary sm:h-84" /> },
+)
 
 const PAR_PAGE = 30
 

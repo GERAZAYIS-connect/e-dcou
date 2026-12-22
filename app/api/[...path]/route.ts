@@ -2,6 +2,8 @@
 import "@/lib/server/routes/core"
 import "@/lib/server/routes/modules"
 import "@/lib/server/routes/vie-cite"
+import "@/lib/server/routes/historique"
+import "@/lib/server/routes/actualites"
 import { handle } from "@/lib/server/http"
 
 export const runtime = "nodejs"

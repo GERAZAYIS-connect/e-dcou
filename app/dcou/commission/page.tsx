@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { DcouShell } from "@/components/dcou-shell"
 import { AvatarInitials } from "@/components/shared/avatar-initials"
+import { ModalDialog } from "@/components/shared/modal-dialog"
 import {
   useCommissionStore,
   type CommissionDossierItem,
@@ -92,7 +93,7 @@ function VoteForm({
   }
 
   return (
-    <div className="mt-3 rounded-2xl border border-border bg-card p-4 shadow-sm">
+    <div className="flex flex-col">
       <div className="mb-3 flex items-center justify-between border-b border-border/60 pb-2.5">
         <div className="flex items-center gap-2">
           <AvatarInitials initials={dossier.initiales} photoId={dossier.photoId} name={dossier.nom} size="sm" />
@@ -370,6 +371,7 @@ export default function CommissionPage() {
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedFilter, setSelectedFilter] = useState<string>("Tous")
   const [showConfigModal, setShowConfigModal] = useState(false)
+  const [presenceCible, setPresenceCible] = useState<{ id: string; nom: string; actuel: string } | null>(null)
 
   // Filtrage des dossiers
   const filteredDossiers = dossiers.filter((d) => {
@@ -385,6 +387,7 @@ export default function CommissionPage() {
     if (selectedFilter === "Handicap") return d.handicap
     return d.statut === selectedFilter
   })
+  const voteDossier = voteOpen ? dossiers.find((d) => d.numero === voteOpen) : undefined
 
   return (
     <DcouShell
@@ -586,16 +589,6 @@ export default function CommissionPage() {
             </table>
           </div>
 
-          {/* Inline Expanded Vote Form */}
-          {voteOpen && (
-            <div className="animate-in fade-in zoom-in-95">
-              {(() => {
-                const targetD = dossiers.find((d) => d.numero === voteOpen)
-                return targetD ? <VoteForm dossier={targetD} onClose={() => setVoteOpen(null)} /> : null
-              })()}
-            </div>
-          )}
-
           {/* Mobile List */}
           <ul className="flex flex-col gap-2.5 lg:hidden">
             {filteredDossiers.map((d) => (
@@ -657,7 +650,7 @@ export default function CommissionPage() {
                   </div>
 
                   <button
-                    onClick={() => toggleMemberPresence(m.id, m.presence === "Présent" ? "Absent" : "Présent")}
+                    onClick={() => setPresenceCible({ id: m.id, nom: m.nom, actuel: m.presence })}
                     className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition-all border ${
                       m.presence === "Présent"
                         ? "bg-brand/15 text-brand dark:text-brand border-brand/30"
@@ -710,6 +703,45 @@ export default function CommissionPage() {
           onSave={updateCriteriaWeights}
         />
       )}
+
+      <ModalDialog
+        isOpen={!!voteDossier}
+        onClose={() => setVoteOpen(null)}
+        title="Délibération du dossier"
+        subtitle="Vote électronique nominatif des membres de la commission"
+        maxWidth="lg"
+      >
+        {voteDossier && <VoteForm dossier={voteDossier} onClose={() => setVoteOpen(null)} />}
+      </ModalDialog>
+      <ModalDialog
+        isOpen={!!presenceCible}
+        onClose={() => setPresenceCible(null)}
+        title="Modifier l'émargement"
+        subtitle={presenceCible ? `${presenceCible.nom} · actuellement ${presenceCible.actuel}` : undefined}
+        maxWidth="sm"
+      >
+        {presenceCible && (
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-muted-foreground">
+              Confirmez le passage de <strong className="text-foreground">{presenceCible.nom}</strong> à{" "}
+              <strong className="text-foreground">{presenceCible.actuel === "Présent" ? "Absent" : "Présent"}</strong>.
+              Cela recalcule le quorum de la session.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setPresenceCible(null)} className="rounded-xl px-3 py-2 text-xs font-medium text-muted-foreground hover:bg-secondary">Annuler</button>
+              <button
+                onClick={() => {
+                  void toggleMemberPresence(presenceCible.id, presenceCible.actuel === "Présent" ? "Absent" : "Présent")
+                  setPresenceCible(null)
+                }}
+                className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground"
+              >
+                Confirmer
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalDialog>
     </DcouShell>
   )
 }

@@ -11,14 +11,18 @@ import { AvatarInitials } from "@/components/shared/avatar-initials"
 import { ActionNotification } from "@/components/shared/action-notification"
 import { EmptyState } from "@/components/shared/empty-state"
 import { PrimaryButton } from "@/components/shared/form"
+import { ModalDialog } from "@/components/shared/modal-dialog"
 import { RefreshCw, Send, Check, X, DoorOpen } from "lucide-react"
 import type { RenouvellementItem, RenouvellementStatut } from "@/lib/types"
 
 const filtres = ["Tous", "Non répondu", "En attente", "Validé", "Refusé", "Libéré"]
 
+type ActionRenouvellement = { type: "valider" | "refuser" | "liberer" | "relancer"; r?: RenouvellementItem }
+
 export default function RenouvellementPage() {
   const { items, periode, dateLimite, decider, relancer } = useRenouvellements()
   const [filtre, setFiltre] = useState("Tous")
+  const [action, setAction] = useState<ActionRenouvellement | null>(null)
   const [retour, setRetour] = useState<{ type: "success" | "error"; message: string } | null>(null)
 
   const compte = (s: RenouvellementStatut) => items.filter((r) => r.statut === s).length
@@ -40,11 +44,30 @@ export default function RenouvellementPage() {
     }
   }
 
+  const executer = async () => {
+    if (!action) return
+    const a = action
+    setAction(null)
+    if (a.type === "relancer") {
+      try {
+        const { relances } = await relancer()
+        setRetour({ type: "success", message: `${relances} résident(s) relancé(s).` })
+      } catch (e) {
+        setRetour({ type: "error", message: errorMessage(e) })
+      }
+      return
+    }
+    const r = a.r!
+    if (a.type === "valider") await agir(() => decider(r.numero, "Validé"), `Renouvellement de ${r.nom} validé.`)
+    if (a.type === "refuser") await agir(() => decider(r.numero, "Refusé"), `Renouvellement de ${r.nom} refusé.`)
+    if (a.type === "liberer") await agir(() => decider(r.numero, "Libéré"), `Chambre ${r.chambre} libérée.`)
+  }
+
   const actions = (r: RenouvellementItem) => (
     <div className="flex items-center gap-1">
       {(r.statut === "En attente" || r.statut === "Refusé") && (
         <button
-          onClick={() => agir(() => decider(r.numero, "Validé"), `Renouvellement de ${r.nom} validé.`)}
+          onClick={() => setAction({ type: "valider", r })}
           aria-label={`Valider le renouvellement de ${r.nom}`}
           title="Valider"
           className="flex h-8 w-8 items-center justify-center rounded-full text-primary transition-colors hover:bg-primary/10"
@@ -54,7 +77,7 @@ export default function RenouvellementPage() {
       )}
       {(r.statut === "En attente" || r.statut === "Non répondu") && (
         <button
-          onClick={() => agir(() => decider(r.numero, "Refusé"), `Renouvellement de ${r.nom} refusé.`)}
+          onClick={() => setAction({ type: "refuser", r })}
           aria-label={`Refuser le renouvellement de ${r.nom}`}
           title="Refuser"
           className="flex h-8 w-8 items-center justify-center rounded-full text-destructive transition-colors hover:bg-destructive/10"
@@ -64,10 +87,7 @@ export default function RenouvellementPage() {
       )}
       {(r.statut === "Refusé" || r.statut === "Non répondu") && (
         <button
-          onClick={() => {
-            if (window.confirm(`Libérer la chambre ${r.chambre} occupée par ${r.nom} ? L'attribution sera retirée.`))
-              void agir(() => decider(r.numero, "Libéré"), `Chambre ${r.chambre} libérée.`)
-          }}
+          onClick={() => setAction({ type: "liberer", r })}
           aria-label={`Libérer la chambre de ${r.nom}`}
           title="Libérer la chambre"
           className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent"
@@ -113,14 +133,7 @@ export default function RenouvellementPage() {
             </div>
             <PrimaryButton
               disabled={compte("Non répondu") === 0}
-              onClick={async () => {
-                try {
-                  const { relances } = await relancer()
-                  setRetour({ type: "success", message: `${relances} résident(s) relancé(s).` })
-                } catch (e) {
-                  setRetour({ type: "error", message: errorMessage(e) })
-                }
-              }}
+              onClick={() => setAction({ type: "relancer" })}
             >
               <Send className="h-4 w-4" strokeWidth={1.75} />
               Relancer les non-répondus ({compte("Non répondu")})
@@ -199,6 +212,50 @@ export default function RenouvellementPage() {
           </section>
         </div>
       </div>
+
+      <ModalDialog
+        isOpen={!!action}
+        onClose={() => setAction(null)}
+        title={
+          action?.type === "valider" ? "Valider le renouvellement"
+            : action?.type === "refuser" ? "Refuser le renouvellement"
+              : action?.type === "liberer" ? "Libérer la chambre"
+                : "Relancer les non-répondus"
+        }
+        subtitle={action?.r ? `${action.r.nom} · ${action.r.chambre} · ${action.r.cite}` : undefined}
+        maxWidth="md"
+      >
+        {action && (
+          <div className="flex flex-col gap-4">
+            {action.r ? (
+              <div className="flex flex-col gap-2 rounded-2xl bg-secondary/50 p-3 text-sm">
+                <div className="flex items-center justify-between"><span className="text-muted-foreground">Matricule</span><span className="font-medium">{action.r.matricule}</span></div>
+                <div className="flex items-center justify-between"><span className="text-muted-foreground">Statut actuel</span><StatusBadge status={action.r.statut} size="sm" /></div>
+                <div className="flex items-center justify-between"><span className="text-muted-foreground">Loyer</span><span className={action.r.detteLoyer ? "font-medium text-destructive" : "font-medium"}>{action.r.detteLoyer ? "Dette" : "À jour"}</span></div>
+                <div className="flex items-center justify-between"><span className="text-muted-foreground">Réinscription</span><span className={action.r.reinscrit ? "font-medium" : "font-medium text-destructive"}>{action.r.reinscrit ? "Confirmée" : "Non confirmée"}</span></div>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Une notification sera envoyée aux <strong className="text-foreground">{compte("Non répondu")}</strong> résident(s) qui n&apos;ont pas répondu.
+              </p>
+            )}
+            {action.type === "liberer" && (
+              <p className="rounded-2xl border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
+                L&apos;attribution de la chambre sera retirée. Cette action est réservée aux dossiers refusés ou sans réponse.
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setAction(null)} className="rounded-xl px-3 py-2 text-xs font-medium text-muted-foreground hover:bg-secondary">Annuler</button>
+              <button
+                onClick={executer}
+                className={`rounded-xl px-4 py-2 text-xs font-semibold text-white ${action.type === "refuser" || action.type === "liberer" ? "bg-destructive" : "bg-primary"}`}
+              >
+                Confirmer
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalDialog>
     </DcouShell>
   )
 }

@@ -115,9 +115,16 @@ export function useRenouvellements() {
     loaded,
     confirmer: (r: { reinscrit: boolean; chambreInchangee: boolean }) =>
       mutate<{ statut: "Validé" | "En attente" }>("/renouvellements", "POST", r),
-    decider: (numero: string, statut: RenouvellementStatut) =>
-      mutate(`/renouvellements/${numero}`, "PATCH", { statut }),
-    relancer: () => mutate<{ relances: number }>("/renouvellements/relance", "POST"),
+    decider: async (numero: string, statut: RenouvellementStatut) => {
+      const out = await api(`/renouvellements/${numero}`, { method: "PATCH", body: { statut } })
+      await renouvellements.refresh()
+      return out
+    },
+    relancer: async () => {
+      const out = await api<{ relances: number }>("/renouvellements/relance", { method: "POST" })
+      await renouvellements.refresh()
+      return out
+    },
   }
 }
 

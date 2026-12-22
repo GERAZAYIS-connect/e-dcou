@@ -111,6 +111,23 @@ CREATE TABLE IF NOT EXISTS annonces_cite (
 );
 `
 
+const SQL_ACTUALITES = `
+CREATE TABLE IF NOT EXISTS actualites (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  titre TEXT NOT NULL,
+  resume TEXT NOT NULL,
+  contenu TEXT NOT NULL,
+  categorie TEXT NOT NULL DEFAULT 'Site',
+  batiment TEXT REFERENCES batiments(code),
+  auteur_id INTEGER REFERENCES users(id),
+  publie INTEGER NOT NULL DEFAULT 1,
+  date_publication TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS actualites_date ON actualites(date_publication);
+`
+
 const schema = `
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -316,6 +333,7 @@ CREATE TABLE IF NOT EXISTS documents_signes (
 );
 ${SQL_ETATS_DES_LIEUX}
 ${SQL_VIE_CITE}
+${SQL_ACTUALITES}
 `
 
 type Row = Record<string, any>  
@@ -370,7 +388,7 @@ const g = globalThis as unknown as {
   __dcouPilote?: "sqlite" | "libsql"
   __dcouDistante?: boolean
 }
-const SCHEMA_VERSION = 10
+const SCHEMA_VERSION = 11
 
 /** Informations non sensibles sur le stockage, utiles au diagnostic de déploiement. */
 export function infoBase() {
@@ -474,6 +492,9 @@ function migrate(d: Db) {
 
   // v10 : mandats de délégué de bâtiment / chef de palier, planning de nettoyage et annonces de cité.
   d.exec(SQL_VIE_CITE)
+
+  // v11 : actualités publiées par les responsables.
+  d.exec(SQL_ACTUALITES)
 }
 
 /**

@@ -265,10 +265,11 @@ export function CampusCanvas3D({
       }
     }
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
+    const compact = window.innerWidth < 768
+    const renderer = new THREE.WebGLRenderer({ antialias: !compact, alpha: true, powerPreference: "high-performance" })
     renderer.setSize(width, height)
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
-    renderer.shadowMap.enabled = true
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, compact ? 1 : 1.5))
+    renderer.shadowMap.enabled = !compact
     renderer.shadowMap.type = THREE.PCFShadowMap
     container.appendChild(renderer.domElement)
 
@@ -279,8 +280,8 @@ export function CampusCanvas3D({
     const mainSun = new THREE.DirectionalLight(0xffffff, 2.3)
     mainSun.position.set(15, 28, 12)
     mainSun.castShadow = true
-    mainSun.shadow.mapSize.width = 1024
-    mainSun.shadow.mapSize.height = 1024
+    mainSun.shadow.mapSize.width = compact ? 512 : 1024
+    mainSun.shadow.mapSize.height = compact ? 512 : 1024
     mainSun.shadow.bias = -0.0008
     scene.add(mainSun)
 
@@ -443,10 +444,16 @@ export function CampusCanvas3D({
     dom.addEventListener("mousemove", onPointerMove)
     dom.addEventListener("click", onClick)
 
-    // Animation Loop
-    let frameId: number
-    const animate = () => {
+    // Animation Loop : 30 fps maximum, interrompue hors écran ou onglet inactif.
+    let frameId = 0
+    let visible = true
+    let dernierRendu = 0
+    const observer = new IntersectionObserver(([entree]) => { visible = entree.isIntersecting }, { rootMargin: "200px" })
+    observer.observe(container)
+    const animate = (temps: number) => {
       frameId = requestAnimationFrame(animate)
+      if (!visible || document.hidden || temps - dernierRendu < 33) return
+      dernierRendu = temps
 
       if (isRotating && !isDragging) {
         campusGroup.rotation.y += viewMode === "isolated" ? 0.0025 : 0.0018
@@ -465,7 +472,7 @@ export function CampusCanvas3D({
       renderer.render(scene, camera)
     }
 
-    animate()
+    frameId = requestAnimationFrame(animate)
 
     const handleResize = () => {
       if (!container) return
@@ -480,6 +487,7 @@ export function CampusCanvas3D({
 
     return () => {
       cancelAnimationFrame(frameId)
+      observer.disconnect()
       window.removeEventListener("resize", handleResize)
       dom.removeEventListener("mousedown", onPointerDown)
       window.removeEventListener("mouseup", onPointerUp)

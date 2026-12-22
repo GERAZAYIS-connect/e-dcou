@@ -72,3 +72,54 @@ test("vie de la cité : page étudiante accessible à 360 px", async ({ page }) 
   await expect(page.getByText("Plannings de nettoyage")).toBeVisible()
   expect(await sansDebordement(page), "débordement de la vie de la cité étudiante").toBe(true)
 })
+
+test("les actions de commission et de renouvellement s'ouvrent en popup", async ({ page }) => {
+  await connecter(page, "d.abena@dcou.uy1.cm")
+  await expect(page).toHaveURL(/\/dcou$/)
+
+  await page.goto("/dcou/commission")
+  await page.getByRole("button", { name: "Délibérer" }).first().click()
+  await expect(page.getByRole("heading", { name: "Délibération du dossier" })).toBeVisible()
+  await page.getByLabel("Fermer").click()
+
+  await page.goto("/dcou/renouvellements")
+  await page.getByRole("button", { name: /Valider le renouvellement|Refuser le renouvellement|Libérer la chambre/ }).first().click()
+  await expect(page.getByRole("heading", { name: /renouvellement|Libérer la chambre/ })).toBeVisible()
+})
+
+test("équipe & accès séparé et paramètres en onglets", async ({ page }) => {
+  await connecter(page, "d.abena@dcou.uy1.cm")
+  await expect(page).toHaveURL(/\/dcou$/)
+  await page.goto("/dcou/equipe")
+  await expect(page.getByRole("heading", { name: "Membres du personnel" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Inviter" })).toBeVisible()
+
+  await page.goto("/dcou/parametres")
+  await page.getByRole("button", { name: "Audit", exact: true }).click()
+  await expect(page.getByText("Journal d'audit")).toBeVisible()
+  await page.getByRole("button", { name: "Cités & bâtiments", exact: true }).click()
+  await expect(page.getByText("Cités et bâtiments")).toBeVisible()
+})
+
+test("actualités : publication responsable puis affichage public", async ({ page }) => {
+  await connecter(page, "d.abena@dcou.uy1.cm")
+  await expect(page).toHaveURL(/\/dcou$/)
+  await page.goto("/dcou/actualites")
+  await page.getByRole("button", { name: "Nouvelle actualité" }).click()
+  const titre = `Info test ${Date.now()}`
+  await page.getByLabel("Titre").fill(titre)
+  await page.getByLabel("Résumé").fill("Résumé de test")
+  await page.getByLabel("Contenu").fill("Contenu de test")
+  await page.getByRole("button", { name: "Enregistrer" }).click()
+  await expect(page.getByText(titre)).toBeVisible()
+  await page.goto("/actualites")
+  await expect(page.getByText(titre)).toBeVisible()
+})
+
+test("historique : consultation en lecture seule", async ({ page }) => {
+  await connecter(page, "d.abena@dcou.uy1.cm")
+  await expect(page).toHaveURL(/\/dcou$/)
+  await page.goto("/dcou/historique")
+  await expect(page.getByRole("heading", { name: "Historique des campagnes", level: 1 })).toBeVisible()
+  await expect(page.getByText("Lecture seule")).toBeVisible()
+})

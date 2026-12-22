@@ -17,7 +17,7 @@ export const roleLabels: Record<Role, string> = {
 
 export type Section =
   | "apercu" | "dossiers" | "commission" | "renouvellements" | "chambres" | "paiements"
-  | "infrastructures" | "notifications" | "activites" | "archives" | "parametres" | "etatsLieux" | "vieCite"
+  | "infrastructures" | "notifications" | "activites" | "archives" | "parametres" | "etatsLieux" | "vieCite" | "equipe" | "historique" | "actualites"
 
 /** Source unique des droits de lecture, appliquée par l'API et par la navigation. */
 export const ACCES: Record<Section, Role[]> = {
@@ -34,6 +34,9 @@ export const ACCES: Record<Section, Role[]> = {
   activites: ["ADMIN", "GESTIONNAIRE", "CONCIERGE"],
   archives: ["ADMIN", "GESTIONNAIRE", "COMPTABLE", "COMMISSION"],
   parametres: STAFF_ROLES,
+  equipe: ["ADMIN"],
+  historique: ["ADMIN", "GESTIONNAIRE", "COMMISSION", "COMPTABLE"],
+  actualites: ["ADMIN", "GESTIONNAIRE", "CONCIERGE"],
 }
 
 export const peut = (role: Role | undefined, section: Section) => !!role && ACCES[section].includes(role)
@@ -822,4 +825,53 @@ export interface VieCiteData {
   peutGerer: boolean
   batiment?: string
   niveaux: number
+}
+
+// ── Historique par campagne ───────────────────────────────
+
+export interface HistoriqueDossier {
+  numero: string
+  etudiant: string
+  matricule: string
+  chambre: string | null
+  statut: string
+  total: number
+  paye: number
+  createdAt: string
+}
+
+export interface HistoriqueData {
+  annees: string[]
+  annee: string
+  statistiques: {
+    dossiers: number
+    parStatut: { label: string; valeur: number }[]
+    paiements: number
+    montantPaye: number
+    renouvellements: number
+    sessions: number
+  }
+  dossiers: HistoriqueDossier[]
+}
+
+// ── Actualités ────────────────────────────────────────────
+
+export const ACTUALITE_CATEGORIES = ["Site", "Cité", "Activité", "Administration", "Sécurité"] as const
+export type ActualiteCategorie = (typeof ACTUALITE_CATEGORIES)[number]
+
+export interface ActualiteItem {
+  id: string
+  titre: string
+  resume: string
+  contenu: string
+  categorie: ActualiteCategorie
+  batiment?: string
+  auteur: string
+  publie: boolean
+  datePublication: string
+}
+
+export interface ActualitesGestion {
+  items: ActualiteItem[]
+  batiments: { code: string; nom: string }[]
 }
