@@ -15,9 +15,13 @@ const nextConfig = {
   serverExternalPackages: ["libsql", "sharp", "tesseract.js", "@tesseract.js-data/fra"],
   outputFileTracingIncludes: {
     "/api/**": [
-      "./node_modules/tesseract.js/src/worker-script/**",
+      // Sharp charge les bibliothèques libvips à l’exécution.
+      "./node_modules/@img/sharp-*/lib/**",
+      // Le worker Node charge aussi des modules hors de worker-script.
+      "./node_modules/tesseract.js/src/**",
+      "./node_modules/{bmp-js,wasm-feature-detect}/**",
       "./node_modules/@tesseract.js-data/fra/4.0.0_best_int/fra.traineddata.gz",
-      "./node_modules/.pnpm/tesseract.js-core@*/node_modules/tesseract.js-core/*.{js,wasm}",
+      "./node_modules/tesseract.js-core/*.{js,wasm}",
     ],
   },
   async headers() {

@@ -62,6 +62,9 @@ importers:
       tesseract.js:
         specifier: 7.0.0
         version: 7.0.0
+      tesseract.js-core:
+        specifier: 7.0.0
+        version: 7.0.0
       three:
         specifier: ^0.185.1
         version: 0.185.1
