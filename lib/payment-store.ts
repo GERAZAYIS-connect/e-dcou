@@ -1,6 +1,8 @@
 "use client"
 
 import { createResource, downloadText, mutate } from "./client/api"
+import { encodeCsv } from "./client/csv"
+import { creerI18n, type Locale } from "./i18n"
 import type { PaymentMethod, PaymentStoreState, TransactionRecord } from "./types"
 
 export type { PaymentMethod, PaymentStatus, TransactionRecord, StudentPaymentProfile, PaymentStoreState } from "./types"
@@ -33,27 +35,30 @@ export function usePaymentStore() {
   const decider = (ref: string, statut: "Confirmé" | "Échoué") =>
     mutate<TransactionRecord>(`/paiements/${ref}`, "PATCH", { statut })
 
-  const exportTransactionsCSV = () => {
+  const exportTransactionsCSV = (locale: Locale = "fr") => {
+    const { t, intl } = creerI18n(locale)
+    const format = t("fr-FR", intl)
+    const maintenant = new Date()
     const headers = [
-      "Reference_Transaction", "Nom_Etudiant", "Matricule", "Moyen_Paiement", "Telephone", "Montant_FCFA",
-      "Date", "Heure", "Statut", "Chambre", "Numero_Recu", "Code_Validation",
+      t("Reference_Transaction", "Transaction_Reference"), t("Nom_Etudiant", "Student_Name"),
+      t("Matricule", "Student_ID"), t("Moyen_Paiement", "Payment_Method"), t("Telephone", "Phone"),
+      t("Montant_FCFA", "Amount_FCFA"), "Date", t("Heure", "Time"), t("Statut", "Status"),
+      t("Chambre", "Room"), t("Numero_Recu", "Receipt_Number"), t("Code_Validation", "Verification_Code"),
     ]
     const rows = state.transactions.map((t) =>
-      [t.ref, t.nom, t.matricule, t.moyen, t.telephone || "N/A", String(t.montant), t.date, t.heure, t.statut, t.chambre || "N/A", t.recuNumero, t.codeValidation]
-        .map((v) => `"${v}"`)
-        .join(","),
+      [t.ref, t.nom, t.matricule, t.moyen, t.telephone || "N/A", t.montant, t.date, t.heure, t.statut, t.chambre || "N/A", t.recuNumero, t.codeValidation],
     )
     const meta = [
-      "# RÉPUBLIQUE DU CAMEROUN - UNIVERSITÉ DE YAOUNDÉ I",
-      "# DIRECTION DU CENTRE DES OEUVRES UNIVERSITAIRES (DCOU)",
-      "# JOURNAL OFFICIEL DES ENCAISSEMENTS ET PAIEMENTS MOBILE MONEY",
-      `# Date d'exportation: ${new Date().toLocaleDateString("fr-FR")} à ${new Date().toLocaleTimeString("fr-FR")}`,
-      `# Total général encaissé: ${stats.totalEncaisseFmt} FCFA`,
-      `# Total transactions enregistrées: ${state.transactions.length}`,
+      t("# RÉPUBLIQUE DU CAMEROUN - UNIVERSITÉ DE YAOUNDÉ I", "# REPUBLIC OF CAMEROON - UNIVERSITY OF YAOUNDÉ I"),
+      t("# DIRECTION DU CENTRE DES OEUVRES UNIVERSITAIRES (DCOU)", "# UNIVERSITY STUDENT SERVICES DIRECTORATE (DCOU)"),
+      t("# JOURNAL OFFICIEL DES ENCAISSEMENTS ET PAIEMENTS MOBILE MONEY", "# OFFICIAL COLLECTIONS AND MOBILE MONEY PAYMENTS JOURNAL"),
+      `# ${t("Date d'exportation:", "Exported on:")} ${maintenant.toLocaleDateString(format)} ${t("à", "at")} ${maintenant.toLocaleTimeString(format)}`,
+      `# ${t("Total général encaissé:", "Total collected:")} ${totalEncaisse.toLocaleString(format)} FCFA`,
+      `# ${t("Total transactions enregistrées:", "Total recorded transactions:")} ${state.transactions.length}`,
     ]
     downloadText(
-      `Journal_Encaissements_DCOU_${new Date().getFullYear()}.csv`,
-      "﻿" + [...meta, headers.join(","), ...rows].join("\n"),
+      `Journal_Encaissements_DCOU_${maintenant.getFullYear()}.csv`,
+      "\ufeff" + meta.join("\n") + "\n" + encodeCsv([headers, ...rows], { lineEnding: "\n" }),
     )
   }
 

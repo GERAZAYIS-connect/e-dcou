@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { DcouShell } from "@/components/dcou-shell"
 import { useAudit, useChambres, useParametres, useSession, activer2fa, configurer2fa, desactiver2fa } from "@/lib/client/stores"
 import { errorMessage } from "@/lib/client/api"
+import { useI18n } from "@/lib/i18n/client"
 import { ModalDialog } from "@/components/shared/modal-dialog"
 import { ActionNotification } from "@/components/shared/action-notification"
 import { AvatarInitials } from "@/components/shared/avatar-initials"
@@ -12,17 +13,38 @@ import { Field, inputClass, PrimaryButton, Toggle } from "@/components/shared/fo
 import { Mail, LogOut, Plus, ScrollText, ShieldCheck } from "lucide-react"
 import { roleLabels, type Parametres } from "@/lib/types"
 
-const optionsLibelles: { cle: keyof Parametres["options"]; titre: string; description: string }[] = [
-  { cle: "paiementMomo", titre: "Paiement Mobile Money", description: "Autoriser MTN MoMo et Orange Money dans l'espace étudiant" },
-  { cle: "validationOcr", titre: "Lecture automatique de la fiche", description: "Pré-remplissage par OCR (nécessite un fournisseur configuré)" },
-  { cle: "notificationsSms", titre: "Notifications SMS", description: "Doubler les notifications de statut par SMS" },
-  { cle: "maquette3d", titre: "Maquette 3D du campus", description: "Afficher la vue 3D des bâtiments sur l'accueil public, le tableau de bord et le registre des chambres" },
-]
+const optionsLibelles = [
+  { cle: "paiementMomo", titre: ["Paiement Mobile Money", "Mobile Money payments"], description: ["Simulation de développement. En production, un connecteur opérateur est nécessaire.", "Development simulation. A provider integration is required in production."] },
+  { cle: "validationOcr", titre: ["Lecture automatique de la fiche", "Automatic form reading"], description: ["Lecture d’images en français sur le serveur, avec confirmation par l’étudiant.", "The server reads French-language images and asks the student to confirm the result."] },
+  { cle: "notificationsSms", titre: ["Notifications SMS", "SMS notifications"], description: ["Doubler les notifications de statut par SMS", "Also send status notifications by SMS"] },
+  { cle: "maquette3d", titre: ["Maquette 3D du campus", "3D campus model"], description: ["Afficher la vue 3D des bâtiments sur l'accueil public, le tableau de bord et le registre des chambres", "Show the 3D building view on the public homepage, dashboard and room register"] },
+] as const
+
+const confirmationVide = { motDePasseActuel: "", codeActuel: "" }
+
+function ChampTotp({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <Field label={label}>
+      <input
+        required
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        pattern="[0-9]{6}"
+        maxLength={6}
+        value={value}
+        onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, 6))}
+        className={inputClass}
+      />
+    </Field>
+  )
+}
 
 export default function ParametresPage() {
+  const { t, s, intl } = useI18n()
   const { user, logout, updateProfil } = useSession()
   // La configuration et le journal d'audit ne concernent que l'administrateur.
-  const admin = user?.role === "ADMIN"
+  const admin = user?.role === "ADMIN" && !user.enrolementMfaRequis
+  const mfaObligatoire = !!user && user.role !== "ETUDIANT" && process.env.NODE_ENV === "production"
   const { parametres, enregistrer } = useParametres(admin)
   const { cites, batiments, creerBatiment, modifierBatiment, supprimerBatiment, renommerCite, creerCite, supprimerCite } = useChambres(admin)
   const [onglet, setOnglet] = useState<"general" | "residences" | "audit">("general")
@@ -32,9 +54,14 @@ export default function ParametresPage() {
   const audit = useAudit(admin)
 
   const [brouillon, setBrouillon] = useState<Parametres | null>(null)
-  const [profil, setProfil] = useState<{ nom: string; prenom: string; telephone: string; motDePasse: string } | null>(null)
+  const [profil, setProfil] = useState<{
+    nom: string; prenom: string; telephone: string; motDePasse: string; motDePasseActuel: string; codeActuel: string
+  } | null>(null)
+  const [action2fa, setAction2fa] = useState<"configurer" | "desactiver" | null>(null)
+  const [confirmation, setConfirmation] = useState(confirmationVide)
   const [deuxFa, setDeuxFa] = useState<{ secret: string; otpauthUrl: string } | null>(null)
   const [code2fa, setCode2fa] = useState("")
+  const [enCours, setEnCours] = useState(false)
   const [retour, setRetour] = useState<{ type: "success" | "error" | "info"; message: string; detail?: string } | null>(null)
 
   useEffect(() => {
@@ -50,18 +77,38 @@ export default function ParametresPage() {
     }
   }
 
+  const agirSecurite = async (action: () => Promise<unknown>, succes: string) => {
+    if (enCours) return
+    setEnCours(true)
+    setRetour(null)
+    try {
+      await agir(action, succes)
+    } finally {
+      setEnCours(false)
+    }
+  }
+
+  const fermer2fa = () => {
+    setAction2fa(null)
+    setConfirmation(confirmationVide)
+    setDeuxFa(null)
+    setCode2fa("")
+  }
+
   const modifie = brouillon && parametres && JSON.stringify(brouillon) !== JSON.stringify(parametres)
-  const campagne = (cle: keyof Parametres["campagne"], valeur: string | boolean) =>
+  const campagne = (cle: keyof Parametres["campagne"], valeur: string | boolean | number) =>
     brouillon && setBrouillon({ ...brouillon, campagne: { ...brouillon.campagne, [cle]: valeur } })
+  const nomBatiment = (b: (typeof batiments)[number]) =>
+    t(b.nom, b.nom === `Bâtiment ${b.code}` ? `Building ${b.code}` : b.nom)
 
   return (
-    <DcouShell title={admin ? "Paramètres" : "Mon compte"} subtitle={admin ? "Configuration de la plateforme DCOU" : "Profil et sécurité"}>
-      {retour && (
+    <DcouShell title={admin ? t("Paramètres", "Settings") : t("Mon compte", "My account")} subtitle={admin ? t("Configuration de la plateforme DCOU", "DCOU platform settings") : t("Profil et sécurité", "Profile and security")}>
+      {retour && (!profil || retour.type !== "error") && (
         <ActionNotification type={retour.type} message={retour.message} detail={retour.detail} onDismiss={() => setRetour(null)} />
       )}
 
       <div className="mb-6 flex w-fit flex-wrap gap-1 rounded-full bg-secondary p-1">
-        {([["general", "Général"], ...(admin ? [["residences", "Cités & bâtiments"], ["audit", "Audit"]] : [])] as const).map(([cle, label]) => (
+        {([["general", t("Général", "General")], ...(admin ? [["residences", t("Cités & bâtiments", "Residences & buildings")], ["audit", "Audit"]] : [])] as const).map(([cle, label]) => (
           <button
             key={cle}
             onClick={() => setOnglet(cle as typeof onglet)}
@@ -76,7 +123,7 @@ export default function ParametresPage() {
         <div className="flex flex-col gap-6 lg:col-span-2">
           {/* Profil */}
           <section hidden={onglet !== "general"} className="rounded-3xl border border-border bg-card p-5">
-            <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Profil</h3>
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">{t("Profil", "Profile")}</h3>
             {user && (
               <div className="mt-4 flex items-center gap-4">
                 <AvatarInitials initials={user.initiales} size="xl" />
@@ -85,22 +132,25 @@ export default function ParametresPage() {
                     {user.prenom} {user.nom}
                   </span>
                   <span className="text-sm text-muted-foreground">
-                    {roleLabels[user.role]}
-                    {user.batiment ? ` · Bâtiment ${user.batiment}` : ""}
+                    {t(roleLabels[user.role], s(user.role))}
+                    {user.batiment ? ` · ${t("Bâtiment", "Building")} ${user.batiment}` : ""}
                   </span>
                   <span className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
                     <Mail className="h-3.5 w-3.5" strokeWidth={1.75} />
                     {user.email}
                   </span>
                 </div>
-                <button
-                  onClick={() =>
-                    setProfil({ nom: user.nom, prenom: user.prenom, telephone: user.telephone ?? "", motDePasse: "" })
-                  }
-                  className="rounded-full border border-border px-4 py-2 text-sm font-medium transition-colors hover:bg-accent"
-                >
-                  Modifier
-                </button>
+                {!user.enrolementMfaRequis && (
+                  <button
+                    onClick={() => {
+                      setRetour(null)
+                      setProfil({ nom: user.nom, prenom: user.prenom, telephone: user.telephone ?? "", motDePasse: "", ...confirmationVide })
+                    }}
+                    className="rounded-full border border-border px-4 py-2 text-sm font-medium transition-colors hover:bg-accent"
+                  >
+                    {t("Modifier", "Edit")}
+                  </button>
+                )}
               </div>
             )}
           </section>
@@ -113,62 +163,101 @@ export default function ParametresPage() {
                   <ShieldCheck className="h-5 w-5" strokeWidth={1.75} />
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold">Double authentification</h3>
+                  <h3 className="text-sm font-semibold">{t("Double authentification", "Two-factor authentication")}</h3>
                   <p className="text-xs text-muted-foreground">
-                    {user?.deuxFacteurs ? "Activée par application d'authentification." : "Désactivée : un code TOTP protège votre connexion."}
+                    {user?.enrolementMfaRequis
+                      ? t("Configurez votre application pour accéder à l’espace DCOU.", "Set up your authenticator app to access DCOU.")
+                      : user?.deuxFacteurs ? t("Activée par application d’authentification.", "Enabled with an authenticator app.") : t("Ajoutez un code de vérification à votre connexion.", "Add a verification code to your sign-in.")}
                   </p>
                 </div>
               </div>
-              {!user?.deuxFacteurs && !deuxFa && (
-                <button
-                  onClick={() => agir(async () => setDeuxFa(await configurer2fa()), "Scannez le QR code puis saisissez le code généré.")}
-                  className="rounded-full border border-border px-4 py-2 text-xs font-medium hover:bg-accent"
-                >
-                  Configurer
-                </button>
+              {user && !action2fa && !deuxFa && (
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button
+                    onClick={() => setAction2fa("configurer")}
+                    className="rounded-full border border-border px-4 py-2 text-xs font-medium hover:bg-accent"
+                  >
+                    {user.deuxFacteurs ? t("Remplacer", "Replace") : t("Configurer", "Set up")}
+                  </button>
+                  {user.deuxFacteurs && !mfaObligatoire && (
+                    <button
+                      onClick={() => setAction2fa("desactiver")}
+                      className="rounded-full border border-destructive/30 px-4 py-2 text-xs font-medium text-destructive hover:bg-destructive/5"
+                    >
+                      {t("Désactiver", "Disable")}
+                    </button>
+                  )}
+                </div>
               )}
             </div>
 
-            {deuxFa && !user?.deuxFacteurs && (
-              <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-border bg-secondary/30 p-3 sm:flex-row sm:items-center">
-                <QrCode value={deuxFa.otpauthUrl} size={132} className="shrink-0 rounded-lg bg-white p-1" />
-                <div className="flex min-w-0 flex-col gap-2">
-                  <p className="text-xs text-muted-foreground">Scannez ce QR code avec Google Authenticator, Authy ou 1Password.</p>
-                  <p className="break-all font-mono text-[11px]">{deuxFa.secret}</p>
-                  <div className="flex gap-2">
+            {action2fa && !deuxFa && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (action2fa === "desactiver") {
+                    void agirSecurite(async () => {
+                      await desactiver2fa(confirmation)
+                      fermer2fa()
+                    }, t("Double authentification désactivée.", "Two-factor authentication disabled."))
+                  } else {
+                    void agirSecurite(async () => {
+                      setDeuxFa(await configurer2fa(confirmation))
+                      setConfirmation(confirmationVide)
+                    }, t("Scannez le QR code puis saisissez le code généré.", "Scan the QR code, then enter the generated code."))
+                  }
+                }}
+                className="mt-4"
+              >
+                <fieldset disabled={enCours} className="flex flex-col gap-3">
+                  <Field label={t("Mot de passe actuel", "Current password")}>
                     <input
-                      value={code2fa}
-                      onChange={(e) => setCode2fa(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                      placeholder="Code à 6 chiffres"
-                      inputMode="numeric"
-                      className="h-9 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 text-sm outline-none focus:border-primary"
+                      type="password"
+                      autoComplete="current-password"
+                      required
+                      value={confirmation.motDePasseActuel}
+                      onChange={(e) => setConfirmation({ ...confirmation, motDePasseActuel: e.target.value })}
+                      className={inputClass}
                     />
-                    <button
-                      onClick={() => agir(() => activer2fa(code2fa), "Double authentification activée.")}
-                      className="rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground"
-                    >
-                      Activer
-                    </button>
+                  </Field>
+                  {user?.deuxFacteurs && (
+                    <ChampTotp label={t("Code de l’application actuelle", "Code from your current app")} value={confirmation.codeActuel} onChange={(codeActuel) => setConfirmation({ ...confirmation, codeActuel })} />
+                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <PrimaryButton type="submit">{action2fa === "desactiver" ? t("Confirmer la désactivation", "Confirm disabling") : t("Continuer", "Continue")}</PrimaryButton>
+                    <button type="button" onClick={fermer2fa} className="px-3 py-2 text-xs font-medium hover:underline">{t("Annuler", "Cancel")}</button>
                   </div>
-                </div>
-              </div>
+                </fieldset>
+              </form>
             )}
 
-            {user?.deuxFacteurs && (
-              <div className="mt-4 flex flex-wrap items-center gap-2">
-                <input
-                  value={code2fa}
-                  onChange={(e) => setCode2fa(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  placeholder="Code à 6 chiffres"
-                  inputMode="numeric"
-                  className="h-9 w-40 rounded-xl border border-border bg-background px-3 text-sm outline-none focus:border-primary"
-                />
-                <button
-                  onClick={() => agir(() => desactiver2fa(code2fa), "Double authentification désactivée.")}
-                  className="rounded-full border border-destructive/30 px-4 py-2 text-xs font-medium text-destructive hover:bg-destructive/5"
+            {deuxFa && (
+              <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-border bg-secondary/30 p-3 sm:flex-row sm:items-center">
+                <QrCode value={deuxFa.otpauthUrl} size={132} className="shrink-0 rounded-lg bg-white p-1" />
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    void agirSecurite(async () => {
+                      await activer2fa(code2fa)
+                      fermer2fa()
+                    }, user?.deuxFacteurs ? t("Application d’authentification remplacée.", "Authenticator app replaced.") : t("Double authentification activée.", "Two-factor authentication enabled."))
+                  }}
+                  className="min-w-0 flex-1"
                 >
-                  Désactiver
-                </button>
+                  <fieldset disabled={enCours} className="flex flex-col gap-2">
+                    <p className="text-xs text-muted-foreground">{t("Scannez ce QR code avec Google Authenticator, Authy ou 1Password.", "Scan this QR code with Google Authenticator, Authy or 1Password.")}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {t("La configuration expire après 10 minutes.", "Setup expires after 10 minutes.")}{" "}
+                      {user?.deuxFacteurs && t("Votre application actuelle reste active jusqu’à la confirmation.", "Your current app stays active until you confirm.")}
+                    </p>
+                    <p className="break-all font-mono text-[11px]">{deuxFa.secret}</p>
+                    <ChampTotp label={t("Code de la nouvelle application", "Code from your new app")} value={code2fa} onChange={setCode2fa} />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <PrimaryButton type="submit">{user?.deuxFacteurs ? t("Confirmer le remplacement", "Confirm replacement") : t("Activer", "Enable")}</PrimaryButton>
+                      <button type="button" onClick={fermer2fa} className="px-3 py-2 text-xs font-medium hover:underline">{t("Fermer", "Close")}</button>
+                    </div>
+                  </fieldset>
+                </form>
               </div>
             )}
           </section>
@@ -178,48 +267,73 @@ export default function ParametresPage() {
             <section hidden={onglet !== "general"} className="rounded-3xl border border-border bg-card p-5">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-                  Campagne d&apos;attribution
+                  {t("Campagne d'attribution", "Housing allocation cycle")}
                 </h3>
-                {!admin && <span className="text-xs text-muted-foreground">Lecture seule</span>}
+                {!admin && <span className="text-xs text-muted-foreground">{t("Lecture seule", "Read only")}</span>}
               </div>
               <fieldset disabled={!admin} className="mt-4 flex flex-col gap-4">
                 <div className="flex items-center gap-3">
                   <div className="flex flex-1 flex-col">
-                    <span className="text-sm font-medium">Dépôt des dossiers ouvert</span>
+                    <span className="text-sm font-medium">{t("Dépôt des dossiers ouvert", "Applications open")}</span>
                     <span className="text-xs text-muted-foreground">
-                      Les étudiants peuvent soumettre une nouvelle demande
+                      {t("Les étudiants peuvent soumettre une nouvelle demande", "Students can submit a new application")}
                     </span>
                   </div>
                   <Toggle
                     actif={brouillon.campagne.depotOuvert}
-                    label="Dépôt des dossiers ouvert"
+                    label={t("Dépôt des dossiers ouvert", "Applications open")}
                     disabled={!admin}
                     onChange={(v) => campagne("depotOuvert", v)}
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                  <Field label="Année académique">
+                  <Field label={t("Année académique", "Academic year")}>
                     <input value={brouillon.campagne.annee} onChange={(e) => campagne("annee", e.target.value)} className={inputClass} />
                   </Field>
-                  <Field label="Ouverture">
+                  <Field label={t("Ouverture", "Opening date")}>
                     <input type="date" value={brouillon.campagne.dateDebut} onChange={(e) => campagne("dateDebut", e.target.value)} className={inputClass} />
                   </Field>
-                  <Field label="Clôture">
+                  <Field label={t("Clôture", "Closing date")}>
                     <input type="date" value={brouillon.campagne.dateFin} onChange={(e) => campagne("dateFin", e.target.value)} className={inputClass} />
                   </Field>
-                  <Field label="Échéance de paiement">
+                  <Field label={t("Échéance de paiement", "Payment deadline")}>
                     <input type="date" value={brouillon.campagne.echeancePaiement} onChange={(e) => campagne("echeancePaiement", e.target.value)} className={inputClass} />
                   </Field>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
-                  {(["Commune", "Individuelle"] as const).map((t) => (
-                    <Field key={t} label={`Loyer annuel — chambre ${t.toLowerCase()} (FCFA)`}>
+                  <Field label={t("Âge minimum d'accès à la cité", "Minimum age for student housing")}>
+                    <input
+                      type="number"
+                      min={10}
+                      max={80}
+                      value={brouillon.campagne.ageMin}
+                      onChange={(e) => campagne("ageMin", Number(e.target.value))}
+                      className={inputClass}
+                    />
+                  </Field>
+                  <Field label={t("Âge maximum d'accès à la cité", "Maximum age for student housing")}>
+                    <input
+                      type="number"
+                      min={10}
+                      max={80}
+                      value={brouillon.campagne.ageMax}
+                      onChange={(e) => campagne("ageMax", Number(e.target.value))}
+                      className={inputClass}
+                    />
+                  </Field>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {t("Ces bornes s'appliquent à l'inscription d'un compte étudiant et au dépôt d'une demande de logement. L'âge est calculé à la date du jour.", "These limits apply when creating a student account or submitting a housing application. Age is calculated as of today.")}
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  {(["Commune", "Individuelle"] as const).map((type) => (
+                    <Field key={type} label={t(`Loyer annuel — chambre ${type.toLowerCase()} (FCFA)`, `Annual rent — ${s(type).toLowerCase()} room (FCFA)`)}>
                       <input
                         type="number"
                         min={0}
                         step={1000}
-                        value={brouillon.tarifs[t]}
-                        onChange={(e) => setBrouillon({ ...brouillon, tarifs: { ...brouillon.tarifs, [t]: Number(e.target.value) } })}
+                        value={brouillon.tarifs[type]}
+                        onChange={(e) => setBrouillon({ ...brouillon, tarifs: { ...brouillon.tarifs, [type]: Number(e.target.value) } })}
                         className={inputClass}
                       />
                     </Field>
@@ -229,12 +343,12 @@ export default function ParametresPage() {
                   {optionsLibelles.map((o) => (
                     <li key={o.cle} className="flex items-center gap-3 py-3 last:pb-0">
                       <div className="flex flex-1 flex-col">
-                        <span className="text-sm font-medium">{o.titre}</span>
-                        <span className="text-xs text-muted-foreground">{o.description}</span>
+                        <span className="text-sm font-medium">{t(o.titre[0], o.titre[1])}</span>
+                        <span className="text-xs text-muted-foreground">{t(o.description[0], o.description[1])}</span>
                       </div>
                       <Toggle
                         actif={brouillon.options[o.cle]}
-                        label={o.titre}
+                        label={t(o.titre[0], o.titre[1])}
                         disabled={!admin}
                         onChange={(v) => setBrouillon({ ...brouillon, options: { ...brouillon.options, [o.cle]: v } })}
                       />
@@ -244,10 +358,10 @@ export default function ParametresPage() {
                 {admin && (
                   <PrimaryButton
                     disabled={!modifie}
-                    onClick={() => agir(() => enregistrer(brouillon), "Paramètres de campagne enregistrés.")}
+                    onClick={() => agir(() => enregistrer(brouillon), t("Paramètres de campagne enregistrés.", "Cycle settings saved."))}
                     className="self-end"
                   >
-                    Enregistrer
+                    {t("Enregistrer", "Save")}
                   </PrimaryButton>
                 )}
               </fieldset>
@@ -257,14 +371,14 @@ export default function ParametresPage() {
           {/* Établissements proposés dans la demande de chambre */}
           {admin && brouillon && (
             <section hidden={onglet !== "general"} className="rounded-3xl border border-border bg-card p-5">
-              <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Facultés et écoles</h3>
-              <p className="mt-1 text-xs text-muted-foreground">Établissements de l&apos;université proposés à l&apos;étudiant dans sa demande de chambre.</p>
+              <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">{t("Facultés et écoles", "Faculties and schools")}</h3>
+              <p className="mt-1 text-xs text-muted-foreground">{t("Établissements de l'université proposés à l'étudiant dans sa demande de chambre.", "University faculties and schools that students can select on their housing application.")}</p>
               <ul className="mt-4 flex flex-wrap gap-2">
                 {brouillon.etablissements.map((e) => (
                   <li key={e} className="flex items-center gap-2 rounded-full bg-secondary py-1.5 pl-3 pr-1.5 text-xs font-medium">
                     {e}
                     <button
-                      aria-label={`Retirer ${e}`}
+                      aria-label={t(`Retirer ${e}`, `Remove ${e}`)}
                       onClick={() => setBrouillon({ ...brouillon, etablissements: brouillon.etablissements.filter((x) => x !== e) })}
                       className="flex h-5 w-5 items-center justify-center rounded-full bg-background text-muted-foreground hover:text-destructive"
                     >
@@ -282,10 +396,10 @@ export default function ParametresPage() {
                 }}
                 className="mt-4 flex gap-2"
               >
-                <input value={nouvelEtab} onChange={(e) => setNouvelEtab(e.target.value)} placeholder="Ajouter une faculté ou une école" aria-label="Nouvel établissement" className={inputClass} />
-                <button type="submit" className="shrink-0 rounded-full border border-border px-4 text-sm font-medium hover:bg-accent">Ajouter</button>
-                <PrimaryButton type="button" disabled={!modifie} onClick={() => agir(() => enregistrer(brouillon), "Liste des établissements enregistrée.")}>
-                  Enregistrer
+                <input value={nouvelEtab} onChange={(e) => setNouvelEtab(e.target.value)} placeholder={t("Ajouter une faculté ou une école", "Add a faculty or school")} aria-label={t("Nouvel établissement", "New faculty or school")} className={inputClass} />
+                <button type="submit" className="shrink-0 rounded-full border border-border px-4 text-sm font-medium hover:bg-accent">{t("Ajouter", "Add")}</button>
+                <PrimaryButton type="button" disabled={!modifie} onClick={() => agir(() => enregistrer(brouillon), t("Liste des établissements enregistrée.", "List of faculties and schools saved."))}>
+                  {t("Enregistrer", "Save")}
                 </PrimaryButton>
               </form>
             </section>
@@ -293,24 +407,23 @@ export default function ParametresPage() {
 
           {/* Cités et bâtiments */}
           <section hidden={!admin || onglet !== "residences"} className="rounded-3xl border border-border bg-card p-5">
-            <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Cités et bâtiments</h3>
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">{t("Cités et bâtiments", "Residences and buildings")}</h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              Créez vos cités, puis rattachez-y les bâtiments. Cliquez sur le nom d&apos;une cité pour le modifier : il est mis à jour partout.
-              Les chambres (ajout, capacité, maintenance, suppression) se gèrent dans{" "}
-              <a href="/dcou/chambres" className="font-medium text-foreground underline underline-offset-4">Cités &amp; chambres</a>.
+              {t("Créez vos cités, puis rattachez-y les bâtiments. Cliquez sur le nom d'une cité pour le modifier : il est mis à jour partout. Les chambres (ajout, capacité, maintenance, suppression) se gèrent dans", "Create residences, then assign buildings to them. Click a residence name to rename it everywhere. Manage rooms (add or delete rooms, change capacity, or schedule maintenance) in")}{" "}
+              <a href="/dcou/chambres" className="font-medium text-foreground underline underline-offset-4">{t("Cités & chambres", "Residences & rooms")}</a>.
             </p>
             <form
               onSubmit={(e) => {
                 e.preventDefault()
                 const nom = nouvelleCite.trim()
-                if (nom) void agir(async () => { await creerCite(nom); setNouvelleCite("") }, `Cité « ${nom} » créée.`)
+                if (nom) void agir(async () => { await creerCite(nom); setNouvelleCite("") }, t(`Cité « ${nom} » créée.`, `Residence “${nom}” created.`))
               }}
               className="mt-4 flex gap-2"
             >
-              <input value={nouvelleCite} onChange={(e) => setNouvelleCite(e.target.value)} placeholder="Nom de la nouvelle cité" aria-label="Nouvelle cité" className={inputClass} />
+              <input value={nouvelleCite} onChange={(e) => setNouvelleCite(e.target.value)} placeholder={t("Nom de la nouvelle cité", "New residence name")} aria-label={t("Nouvelle cité", "New residence")} className={inputClass} />
               <PrimaryButton type="submit" className="shrink-0">
                 <Plus className="h-4 w-4" strokeWidth={2} />
-                Ajouter une cité
+                {t("Ajouter une cité", "Add residence")}
               </PrimaryButton>
             </form>
             <div className="mt-4 flex flex-col gap-4">
@@ -318,34 +431,34 @@ export default function ParametresPage() {
                 <div key={cite} className="rounded-2xl border border-border p-3">
                   <input
                     defaultValue={cite}
-                    aria-label={`Nom de la cité ${cite}`}
+                    aria-label={t(`Nom de la cité ${cite}`, `Name of residence ${cite}`)}
                     onBlur={(e) => {
                       const nom = e.target.value.trim()
-                      if (nom && nom !== cite) void agir(() => renommerCite(cite, nom), `Cité renommée : ${nom}.`)
+                      if (nom && nom !== cite) void agir(() => renommerCite(cite, nom), t(`Cité renommée : ${nom}.`, `Residence renamed to ${nom}.`))
                       else e.target.value = cite
                     }}
                     className="w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm font-semibold outline-none hover:border-border focus:border-brand focus:bg-secondary"
                   />
                   {!batiments.some((b) => b.cite === cite) && (
                     <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                      Aucun bâtiment dans cette cité pour le moment.
+                      {t("Aucun bâtiment dans cette cité pour le moment.", "This residence has no buildings yet.")}
                       <button
-                        onClick={() => agir(() => supprimerCite(cite), `Cité « ${cite} » supprimée.`)}
+                        onClick={() => agir(() => supprimerCite(cite), t(`Cité « ${cite} » supprimée.`, `Residence “${cite}” deleted.`))}
                         className="rounded-full border border-destructive/30 px-3 py-1.5 font-medium text-destructive hover:bg-destructive/10"
                       >
-                        Supprimer la cité
+                        {t("Supprimer la cité", "Delete residence")}
                       </button>
                     </div>
                   )}
                   <ul className="mt-2 flex flex-col gap-2">
                     {batiments.filter((b) => b.cite === cite).map((b) => (
                       <li key={b.code} className="flex flex-wrap items-center gap-2 text-sm">
-                        <span className="w-24 font-medium">{b.nom}</span>
-                        <span className="flex-1 text-xs text-muted-foreground">{b.total} lits · {b.concierge}</span>
+                        <span className="w-24 font-medium">{nomBatiment(b)}</span>
+                        <span className="flex-1 text-xs text-muted-foreground">{b.total.toLocaleString(intl)} {t("lits", b.total === 1 ? "bed" : "beds")} · {b.concierge === "Poste vacant" ? t("Poste vacant", "Vacant") : b.concierge}</span>
                         <select
                           value={b.cite}
-                          aria-label={`Cité du ${b.nom}`}
-                          onChange={(e) => agir(() => modifierBatiment(b.code, { cite: e.target.value }), `${b.nom} rattaché à ${e.target.value}.`)}
+                          aria-label={t(`Cité du ${b.nom}`, `Residence for ${nomBatiment(b)}`)}
+                          onChange={(e) => agir(() => modifierBatiment(b.code, { cite: e.target.value }), t(`${b.nom} rattaché à ${e.target.value}.`, `${nomBatiment(b)} assigned to ${e.target.value}.`))}
                           className="rounded-full border border-border bg-background px-3 py-1.5 text-xs outline-none"
                         >
                           {cites.map((x) => (
@@ -354,20 +467,20 @@ export default function ParametresPage() {
                         </select>
                         <select
                           value={b.type}
-                          aria-label={`Type de chambres du ${b.nom}`}
-                          onChange={(e) => agir(() => modifierBatiment(b.code, { type: e.target.value }), `${b.nom} : chambres ${e.target.value.toLowerCase()}s.`)}
+                          aria-label={t(`Type de chambres du ${b.nom}`, `Room type for ${nomBatiment(b)}`)}
+                          onChange={(e) => agir(() => modifierBatiment(b.code, { type: e.target.value }), t(`${b.nom} : chambres ${e.target.value.toLowerCase()}s.`, `${nomBatiment(b)}: ${s(e.target.value).toLowerCase()} rooms.`))}
                           className="rounded-full border border-border bg-background px-3 py-1.5 text-xs outline-none"
                         >
-                          <option value="Commune">Collectives</option>
-                          <option value="Individuelle">Individuelles</option>
+                          <option value="Commune">{t("Collectives", "Shared")}</option>
+                          <option value="Individuelle">{t("Individuelles", "Single")}</option>
                         </select>
                         <button
                           onClick={() => {
-                            if (window.confirm(`Supprimer le ${b.nom} et toutes ses chambres ?`)) void agir(() => supprimerBatiment(b.code), `${b.nom} supprimé.`)
+                            if (window.confirm(t(`Supprimer le ${b.nom} et toutes ses chambres ?`, `Delete ${nomBatiment(b)} and all its rooms?`))) void agir(() => supprimerBatiment(b.code), t(`${b.nom} supprimé.`, `${nomBatiment(b)} deleted.`))
                           }}
                           className="rounded-full border border-destructive/30 px-3 py-1.5 text-xs font-medium text-destructive hover:bg-destructive/10"
                         >
-                          Supprimer
+                          {t("Supprimer", "Delete")}
                         </button>
                       </li>
                     ))}
@@ -381,37 +494,37 @@ export default function ParametresPage() {
                 void agir(async () => {
                   await creerBatiment(nouveauBat)
                   setNouveauBat({ ...nouveauBat, code: "" })
-                }, `Bâtiment ${nouveauBat.code.toUpperCase()} créé.`)
+                }, t(`Bâtiment ${nouveauBat.code.toUpperCase()} créé.`, `Building ${nouveauBat.code.toUpperCase()} created.`))
               }}
               className="mt-4 grid grid-cols-2 gap-3 border-t border-border pt-4 lg:grid-cols-6"
             >
               <Field label="Code">
                 <input required maxLength={2} value={nouveauBat.code} onChange={(e) => setNouveauBat({ ...nouveauBat, code: e.target.value.toUpperCase() })} placeholder="F" className={inputClass} />
               </Field>
-              <Field label="Cité" className="lg:col-span-2">
+              <Field label={t("Cité", "Residence")} className="lg:col-span-2">
                 <select required value={nouveauBat.cite} onChange={(e) => setNouveauBat({ ...nouveauBat, cite: e.target.value })} className={inputClass}>
                   <option value="" disabled>
-                    Choisir une cité…
+                    {t("Choisir une cité…", "Select a residence…")}
                   </option>
                   {cites.map((x) => (
                     <option key={x}>{x}</option>
                   ))}
                 </select>
               </Field>
-              <Field label="Chambres">
+              <Field label={t("Chambres", "Rooms")}>
                 <select value={nouveauBat.type} onChange={(e) => setNouveauBat({ ...nouveauBat, type: e.target.value })} className={inputClass}>
-                  <option value="Commune">Collectives</option>
-                  <option value="Individuelle">Individuelles</option>
+                  <option value="Commune">{t("Collectives", "Shared")}</option>
+                  <option value="Individuelle">{t("Individuelles", "Single")}</option>
                 </select>
               </Field>
-              <Field label="Niveaux">
+              <Field label={t("Niveaux", "Floors")}>
                 <input type="number" min={1} max={9} value={nouveauBat.niveaux} onChange={(e) => setNouveauBat({ ...nouveauBat, niveaux: Number(e.target.value) })} className={inputClass} />
               </Field>
-              <Field label="Chambres / niveau">
+              <Field label={t("Chambres / niveau", "Rooms per floor")}>
                 <input type="number" min={0} max={60} value={nouveauBat.chambresParNiveau} onChange={(e) => setNouveauBat({ ...nouveauBat, chambresParNiveau: Number(e.target.value) })} className={inputClass} />
               </Field>
               <PrimaryButton type="submit" className="col-span-2 lg:col-span-6">
-                Ajouter le bâtiment
+                {t("Ajouter le bâtiment", "Add building")}
               </PrimaryButton>
             </form>
           </section>
@@ -423,10 +536,10 @@ export default function ParametresPage() {
           <section hidden={!admin || onglet !== "audit"} className="rounded-3xl border border-border bg-card p-5">
             <h3 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
               <ScrollText className="h-4 w-4" strokeWidth={1.75} />
-              Journal d&apos;audit
+              {t("Journal d'audit", "Audit log")}
             </h3>
             <ol className="mt-4 flex max-h-[28rem] flex-col gap-3 overflow-y-auto pr-1">
-              {audit.length === 0 && <li className="text-sm text-muted-foreground">Aucune action enregistrée.</li>}
+              {audit.length === 0 && <li className="text-sm text-muted-foreground">{t("Aucune action enregistrée.", "No actions recorded.")}</li>}
               {audit.map((a) => (
                 <li key={a.id} className="flex flex-col gap-0.5 border-l-2 border-border pl-3">
                   <span className="text-sm font-medium leading-snug">{a.action}</span>
@@ -447,48 +560,79 @@ export default function ParametresPage() {
               className="mt-4 flex w-full items-center justify-center gap-2 rounded-full border border-destructive/30 px-4 py-2.5 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10"
             >
               <LogOut className="h-4 w-4" strokeWidth={1.75} />
-              Se déconnecter
+              {t("Se déconnecter", "Sign out")}
             </button>
           </section>
         </div>
       </div>
 
       {/* Édition du profil */}
-      <ModalDialog isOpen={!!profil} onClose={() => setProfil(null)} title="Modifier mon profil">
+      <ModalDialog
+        isOpen={!!profil}
+        onClose={() => {
+          if (enCours) return
+          setProfil(null)
+          setRetour(null)
+        }}
+        title={t("Modifier mon profil", "Edit my profile")}
+      >
         {profil && (
           <form
             onSubmit={(e) => {
               e.preventDefault()
-              const { motDePasse, ...reste } = profil
-              setProfil(null)
-              void agir(() => updateProfil(motDePasse ? profil : reste), "Profil mis à jour.")
+              const { nom, prenom, telephone, motDePasse, motDePasseActuel, codeActuel } = profil
+              void agirSecurite(async () => {
+                await updateProfil(motDePasse
+                  ? { nom, prenom, telephone, motDePasse, motDePasseActuel, codeActuel }
+                  : { nom, prenom, telephone })
+                if (motDePasse) fermer2fa()
+                setProfil(null)
+              }, t("Profil mis à jour.", "Profile updated."))
             }}
-            className="flex flex-col gap-3 py-1"
           >
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Prénom">
-                <input required value={profil.prenom} onChange={(e) => setProfil({ ...profil, prenom: e.target.value })} className={inputClass} />
+            <fieldset disabled={enCours} className="flex flex-col gap-3 py-1">
+              <div className="grid grid-cols-2 gap-3">
+                <Field label={t("Prénom", "First name")}>
+                  <input required value={profil.prenom} onChange={(e) => setProfil({ ...profil, prenom: e.target.value })} className={inputClass} />
+                </Field>
+                <Field label={t("Nom", "Last name")}>
+                  <input required value={profil.nom} onChange={(e) => setProfil({ ...profil, nom: e.target.value })} className={inputClass} />
+                </Field>
+              </div>
+              <Field label={t("Téléphone", "Phone number")}>
+                <input type="tel" value={profil.telephone} onChange={(e) => setProfil({ ...profil, telephone: e.target.value })} className={inputClass} />
               </Field>
-              <Field label="Nom">
-                <input required value={profil.nom} onChange={(e) => setProfil({ ...profil, nom: e.target.value })} className={inputClass} />
+              <Field label={t("Nouveau mot de passe (laisser vide pour conserver l’actuel)", "New password (leave blank to keep your current password)")}>
+                <input
+                  type="password"
+                  minLength={8}
+                  maxLength={200}
+                  autoComplete="new-password"
+                  value={profil.motDePasse}
+                  onChange={(e) => setProfil({ ...profil, motDePasse: e.target.value })}
+                  className={inputClass}
+                />
               </Field>
-            </div>
-            <Field label="Téléphone">
-              <input type="tel" value={profil.telephone} onChange={(e) => setProfil({ ...profil, telephone: e.target.value })} className={inputClass} />
-            </Field>
-            <Field label="Nouveau mot de passe (laisser vide pour conserver l'actuel)">
-              <input
-                type="password"
-                minLength={8}
-                autoComplete="new-password"
-                value={profil.motDePasse}
-                onChange={(e) => setProfil({ ...profil, motDePasse: e.target.value })}
-                className={inputClass}
-              />
-            </Field>
-            <PrimaryButton type="submit" className="mt-1">
-              Enregistrer
-            </PrimaryButton>
+              {profil.motDePasse && (
+                <>
+                  <Field label={t("Mot de passe actuel", "Current password")}>
+                    <input
+                      type="password"
+                      autoComplete="current-password"
+                      required
+                      value={profil.motDePasseActuel}
+                      onChange={(e) => setProfil({ ...profil, motDePasseActuel: e.target.value })}
+                      className={inputClass}
+                    />
+                  </Field>
+                  {user?.deuxFacteurs && (
+                    <ChampTotp label={t("Code de l’application actuelle", "Code from your current app")} value={profil.codeActuel} onChange={(codeActuel) => setProfil({ ...profil, codeActuel })} />
+                  )}
+                </>
+              )}
+              {retour?.type === "error" && <div role="alert"><ActionNotification type="error" message={retour.message} /></div>}
+              <PrimaryButton type="submit" className="mt-1">{t("Enregistrer", "Save")}</PrimaryButton>
+            </fieldset>
           </form>
         )}
       </ModalDialog>

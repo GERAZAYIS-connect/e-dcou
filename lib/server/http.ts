@@ -1,10 +1,14 @@
 import crypto from "node:crypto"
+import { isIP } from "node:net"
 import { db, synchroniserBase, type Db } from "./db"
 import { log } from "./observability"
+import { parseDateNaissance } from "../age"
 import { STAFF_ROLES, type Role, type SessionUser } from "../types"
 
 export const SESSION_COOKIE = "dcou_session"
-const SESSION_DAYS = 7
+const SESSION_MINUTES = 7 * 24 * 60
+const ENROLEMENT_MINUTES = 15
+export type ModeSession = "password" | "totp" | "enrolement"
 
 export class HttpError extends Error {
   constructor(
@@ -27,7 +31,8 @@ export function hashPassword(password: string): string {
   return `${salt.toString("hex")}:${crypto.scryptSync(password, salt, 64).toString("hex")}`
 }
 
-export function verifyPassword(password: string, stored: string): boolean {
+export function verifyPassword(password: string, stored: unknown): boolean {
+  if (typeof stored !== "string" || !/^[a-f0-9]{32}:[a-f0-9]{128}$/i.test(stored)) return false
   const [salt, hash] = stored.split(":")
   const expected = Buffer.from(hash, "hex")
   const actual = crypto.scryptSync(password, Buffer.from(salt, "hex"), expected.length)
@@ -38,7 +43,18 @@ export function initiales(prenom: string, nom: string): string {
   return `${prenom.trim()[0] ?? ""}${nom.trim()[0] ?? ""}`.toUpperCase() || "?"
 }
 
+export function mfaObligatoire(role: Role): boolean {
+  return process.env.NODE_ENV === "production" && STAFF_ROLES.includes(role)
+}
+
+export function exigerSessionComplete(user: SessionUser, method: string, path: string) {
+  if (!user.enrolementMfaRequis) return
+  if (method === "POST" && (path === "/auth/2fa/setup" || path === "/auth/2fa/activer")) return
+  fail(403, "Activez la double authentification dans Mon compte pour accéder à l’espace DCOU.")
+}
+
 export function toSessionUser(u: Record<string, any>): SessionUser {
+  const naissance = u.role === "ETUDIANT" && typeof u.date_naissance === "string" ? parseDateNaissance(u.date_naissance) : null
   return {
     id: u.id,
     role: u.role,
@@ -47,25 +63,34 @@ export function toSessionUser(u: Record<string, any>): SessionUser {
     email: u.email,
     matricule: u.matricule ?? undefined,
     telephone: u.telephone ?? undefined,
+    dateNaissance: naissance ? [String(naissance.y).padStart(4, "0"), String(naissance.m).padStart(2, "0"), String(naissance.d).padStart(2, "0")].join("-") : undefined,
     faculte: u.faculte ?? undefined,
     niveau: u.niveau ?? undefined,
     batiment: u.batiment ?? undefined,
     deuxFacteurs: !!u.totp_actif,
+    enrolementMfaRequis: mfaObligatoire(u.role) && !u.totp_actif ? true : undefined,
     initiales: initiales(u.prenom, u.nom),
   }
 }
 
-export function createSession(d: Db, userId: number): string {
+function dureeSession(mode: ModeSession): number {
+  return mode === "enrolement" ? ENROLEMENT_MINUTES : SESSION_MINUTES
+}
+
+export function createSession(d: Db, userId: number, mode: ModeSession = "password"): string {
   const token = crypto.randomBytes(32).toString("hex")
-  d.run("DELETE FROM sessions WHERE expires_at < datetime('now')")
-  d.run("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, datetime('now', ?))", token, userId, `+${SESSION_DAYS} days`)
+  d.run("DELETE FROM sessions WHERE expires_at <= datetime('now')")
+  d.run(
+    "INSERT INTO sessions (token, user_id, expires_at, mfa_verified) VALUES (?, ?, datetime('now', ?), ?)",
+    token, userId, `+${dureeSession(mode)} minutes`, mode === "totp" ? 1 : 0,
+  )
   return token
 }
 
-export function sessionCookie(token: string | null): string {
+export function sessionCookie(token: string | null, mode: ModeSession = "password"): string {
   const base = `${SESSION_COOKIE}=${token ?? ""}; Path=/; HttpOnly; SameSite=Lax`
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : ""
-  return token ? `${base}; Max-Age=${SESSION_DAYS * 86400}${secure}` : `${base}; Max-Age=0${secure}`
+  return `${base}; Max-Age=${token ? dureeSession(mode) * 60 : 0}${secure}`
 }
 
 function readCookie(req: Request, name: string): string | undefined {
@@ -76,19 +101,22 @@ function readCookie(req: Request, name: string): string | undefined {
     ?.slice(name.length + 1)
 }
 
-function currentUser(d: Db, req: Request): { user: SessionUser | null; token?: string } {
-  const token = readCookie(req, SESSION_COOKIE)
-  if (!token) return { user: null }
-  const lire = () =>
-    d.get(
-      `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
-       WHERE s.token = ? AND s.expires_at > datetime('now') AND u.actif = 1`,
-      token,
-    )
-  let row = lire()
+export function lireSession(d: Db, token: string) {
+  return d.get(
+    `SELECT u.*, CASE WHEN s.totp_pending_expires_at > datetime('now') THEN s.totp_pending_secret END AS totp_pending_secret
+     FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token = ? AND s.expires_at > datetime('now') AND u.actif = 1
+       AND (u.totp_actif = 0 OR s.mfa_verified = 1)`,
+    token,
+  )
+}
+
+export function sessionDepuisJeton(d: Db, token: string | undefined): { user: SessionUser | null; token?: string } {
+  if (!token || !/^[a-f0-9]{64}$/.test(token)) return { user: null }
+  let row = lireSession(d, token)
   // Sur une réplique libSQL, une session créée par une autre instance peut ne pas
   // être encore rapatriée : synchroniser puis relire avant de la déclarer invalide.
-  if (!row && synchroniserBase()) row = lire()
+  if (!row && synchroniserBase()) row = lireSession(d, token)
   return { user: row ? toSessionUser(row) : null, token }
 }
 
@@ -112,7 +140,7 @@ export interface Ctx {
 type Access = "public" | "auth" | "staff" | Role[]
 type Handler = (c: Ctx) => unknown | Promise<unknown>
 
-const routes: { method: string; pattern: RegExp; keys: string[]; access: Access; handler: Handler }[] = []
+const routes: { method: string; chemin: string; pattern: RegExp; keys: string[]; access: Access; handler: Handler }[] = []
 
 /** Déclare une route : `route("PATCH", "/dossiers/:numero", ["ADMIN"], handler)`. */
 export function route(method: string, path: string, access: Access, handler: Handler) {
@@ -120,7 +148,7 @@ export function route(method: string, path: string, access: Access, handler: Han
   const pattern = new RegExp(
     "^" + path.replace(/:([a-zA-Z]+)/g, (_, k) => (keys.push(k), "([^/]+)")) + "$",
   )
-  routes.push({ method, pattern, keys, access, handler })
+  routes.push({ method, chemin: path, pattern, keys, access, handler })
 }
 
 export function audit(c: Ctx, action: string, detail: string, session?: string) {
@@ -148,8 +176,51 @@ export function json(data: unknown, init: ResponseInit = {}): Response {
   return Response.json(data, init)
 }
 
+export function cleReseau(req: Request): string {
+  const entete = process.env.VERCEL ? "x-vercel-forwarded-for" : process.env.DCOU_TRUST_PROXY_IP === "1" ? "x-real-ip" : ""
+  const ip = entete && req.headers.get(entete)?.trim()
+  return ip && isIP(ip) ? ip : "partage"
+}
+
+async function lireCorps(req: Request, limite: number): Promise<Uint8Array<ArrayBuffer>> {
+  if (Number(req.headers.get("content-length")) > limite) fail(413, "Envoi trop volumineux.")
+  if (!req.body) return new Uint8Array()
+  const reader = req.body.getReader()
+  const blocs: Uint8Array[] = []
+  let total = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > limite) {
+        void reader.cancel().catch(() => {})
+        fail(413, "Envoi trop volumineux.")
+      }
+      blocs.push(value)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  return new Uint8Array(Buffer.concat(blocs, total))
+}
+
+export async function formulaire(req: Request, limite: number): Promise<FormData> {
+  const type = req.headers.get("content-type") ?? ""
+  if (!type.toLowerCase().startsWith("multipart/form-data;")) fail(400, "Envoi de fichier invalide.")
+  const corps = await lireCorps(req, limite)
+  return new Response(corps, { headers: { "Content-Type": type } }).formData()
+    .catch(() => fail(400, "Envoi de fichier invalide."))
+}
+
 export async function handle(req: Request, segments: string[]): Promise<Response> {
-  const path = "/" + segments.map(decodeURIComponent).join("/")
+  let path: string
+  try {
+    path = "/" + segments.map(decodeURIComponent).join("/")
+  } catch {
+    return json({ error: "Adresse invalide." }, { status: 400 })
+  }
+  let journal = "(route inconnue)"
   const debut = Date.now()
   const requestId = req.headers.get("x-request-id") ?? crypto.randomUUID()
   let statut = 500
@@ -161,10 +232,12 @@ export async function handle(req: Request, segments: string[]): Promise<Response
       statut = candidates.length ? 405 : 404
       return json({ error: candidates.length ? "Méthode non autorisée" : "Ressource introuvable" }, { status: statut })
     }
+    journal = match.chemin
 
-    const { user, token } = currentUser(d, req)
+    const { user, token } = sessionDepuisJeton(d, readCookie(req, SESSION_COOKIE))
     if (match.access !== "public") {
       if (!user) fail(401, "Veuillez vous connecter.")
+      exigerSessionComplete(user, req.method, path)
       const allowed =
         match.access === "auth" ||
         (match.access === "staff" ? STAFF_ROLES.includes(user.role) : match.access.includes(user.role))
@@ -172,17 +245,22 @@ export async function handle(req: Request, segments: string[]): Promise<Response
     }
 
     // Les requêtes qui modifient l'état doivent venir de notre propre origine (protection CSRF).
-    if (req.method !== "GET") {
-      const origin = req.headers.get("origin")
-      if (origin && new URL(origin).host !== req.headers.get("host")) fail(403, "Origine non autorisée.")
+    if (req.method !== "GET" && path !== "/paiements/webhook") {
+      const valeur = req.headers.get("origin") ?? req.headers.get("referer")
+      const origine = valeur ? URL.parse(valeur)?.origin : null
+      const attendue = process.env.DCOU_PUBLIC_ORIGIN ? URL.parse(process.env.DCOU_PUBLIC_ORIGIN)?.origin : new URL(req.url).origin
+      if (!origine || origine !== attendue) fail(403, "Origine non autorisée.")
     }
 
     const values = match.pattern.exec(path)!.slice(1)
-    const raw = req.headers.get("content-type")?.includes("application/json") ? await req.text() : ""
+    const raw = req.headers.get("content-type")?.includes("application/json")
+      ? new TextDecoder().decode(await lireCorps(req, 1024 * 1024))
+      : ""
     let body: Record<string, any> = {}
     if (raw) {
       try {
         body = JSON.parse(raw) ?? {}
+        if (typeof body !== "object" || Array.isArray(body)) fail(400, "Objet JSON attendu.")
       } catch {
         fail(400, "Corps de requête JSON invalide.")
       }
@@ -200,18 +278,19 @@ export async function handle(req: Request, segments: string[]): Promise<Response
     }
     const out = await match.handler(c)
     const reponse = out instanceof Response ? out : json(out ?? { ok: true })
+    if (match.access !== "public") reponse.headers.set("Cache-Control", "private, no-store")
     statut = reponse.status
     return reponse
   } catch (e) {
     if (e instanceof HttpError) {
       statut = e.status
-      return json({ error: e.message }, { status: e.status })
+      return json({ error: e.message }, { status: e.status, headers: { "Cache-Control": "no-store" } })
     }
-    console.error(`[api] ${req.method} ${path}`, e)
+    console.error(`[api] ${req.method} ${journal}`, e)
     return json({ error: "Erreur interne du serveur." }, { status: 500 })
   } finally {
     log(statut >= 500 ? "error" : "info", "http_request", {
-      requestId, method: req.method, path, statut, dureeMs: Date.now() - debut,
+      requestId, method: req.method, path: journal, statut, dureeMs: Date.now() - debut,
     })
   }
 }

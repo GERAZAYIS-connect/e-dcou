@@ -1,3 +1,5 @@
+"use client"
+
 import {
   CheckCircle2,
   Clock,
@@ -5,6 +7,7 @@ import {
   Circle,
   CircleDot,
 } from "lucide-react"
+import { useI18n } from "@/lib/i18n/client"
 
 export type AnyStatus =
   | "Attribué"
@@ -45,7 +48,22 @@ interface StatusBadgeProps {
   size?: "sm" | "md"
 }
 
+const extraStatusLabels: Record<string, string> = {
+  Actif: "Active",
+  Annonce: "Announcement",
+  Assigné: "Assigned",
+  Complet: "Full",
+  "Hors service": "Out of service",
+  "Loyer soldé": "Rent paid in full",
+  Passé: "Past",
+  Programmé: "Scheduled",
+  Signalé: "Reported",
+  "Solde restant": "Outstanding balance",
+  Terminé: "Completed",
+}
+
 export function StatusBadge({ status, showIcon = false, className = "", size = "md" }: StatusBadgeProps) {
+  const { t, s } = useI18n()
   const { styleClass, IconComponent } = (() => {
     switch (status) {
       case "Attribué":
@@ -74,6 +92,7 @@ export function StatusBadge({ status, showIcon = false, className = "", size = "
       case "Non répondu":
       case "Hors service":
       case "Dégradé":
+      case "En maintenance":
       case "Maintenance":
       case "Signalé":
       case "Annonce":
@@ -97,7 +116,7 @@ export function StatusBadge({ status, showIcon = false, className = "", size = "
       className={`inline-flex items-center gap-1.5 rounded-full font-medium border transition-colors ${sizeClass} ${styleClass} ${className}`}
     >
       {showIcon && <IconComponent className={size === "sm" ? "h-3 w-3" : "h-3.5 w-3.5"} strokeWidth={2} />}
-      <span>{status}</span>
+      <span>{t(status, Object.hasOwn(extraStatusLabels, status) ? extraStatusLabels[status] : s(status))}</span>
     </span>
   )
 }

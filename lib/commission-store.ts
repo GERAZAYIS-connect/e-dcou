@@ -2,6 +2,7 @@
 
 import { api, createResource, mutate } from "./client/api"
 import { pvPdf } from "./client/pdf"
+import type { Locale } from "./i18n"
 import type { CommissionCritereItem, CommissionMembreItem, CommissionState, PvDocumentSigne, SessionStatut } from "./types"
 
 export type {
@@ -63,14 +64,14 @@ export function useCommissionStore() {
 
   const activeSession = state.sessions.find((s) => s.id === state.activeSessionId) || state.sessions[0] || sessionVide
 
-  const exportCommissionPV = async () => {
+  const exportCommissionPV = async (locale: Locale = "fr") => {
     const doc = await api<PvDocumentSigne>("/commission/pv")
     await pvPdf(doc.donnees, {
       code: doc.code,
       signature: doc.signature,
       verificationUrl: doc.verificationUrl,
       signeLe: doc.created_at,
-    })
+    }, locale)
   }
 
   const count = (s: string) => state.dossiers.filter((d) => d.statut === s).length

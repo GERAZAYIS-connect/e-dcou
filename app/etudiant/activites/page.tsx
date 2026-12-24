@@ -1,5 +1,7 @@
 "use client"
 
+import { useI18n } from "@/lib/i18n/client"
+
 import { useState } from "react"
 import { MobileTopBar } from "@/components/mobile-frame"
 import { Badge } from "@/components/ui/badge"
@@ -8,8 +10,8 @@ import { EmptyState } from "@/components/shared/empty-state"
 import { useActivites } from "@/lib/client/stores"
 import { useDossiersStore } from "@/lib/dossier-store"
 import { ReserveResidents } from "@/components/shared/reserve-residents"
-import { errorMessage } from "@/lib/client/api"
 import { CalendarDays, Clock, MapPin, Users, Check, Loader2 } from "lucide-react"
+import { dateEtudiant, erreurEtudiant, libelleEtudiant } from "../presentation"
 
 const categorieColor: Record<string, string> = {
   Sportif: "bg-primary text-primary-foreground",
@@ -27,6 +29,7 @@ const statutStyles: Record<string, string> = {
 }
 
 export default function EtudiantActivitesPage() {
+  const { t, s, locale, intl } = useI18n()
   const { activites, associations, loaded, inscrire, desinscrire } = useActivites()
   const [enCours, setEnCours] = useState<string | null>(null)
   const [erreur, setErreur] = useState("")
@@ -38,27 +41,27 @@ export default function EtudiantActivitesPage() {
     try {
       await (inscrit ? desinscrire(id) : inscrire(id))
     } catch (e) {
-      setErreur(errorMessage(e))
+      setErreur(erreurEtudiant(e, t))
     }
     setEnCours(null)
   }
 
-  if (isLoaded && !dossiers.some((d) => d.chambre)) return <ReserveResidents titre="Activités" quoi="La vie de la cité" />
+  if (isLoaded && !dossiers.some((d) => d.chambre)) return <ReserveResidents titre={t("Activités", "Activities")} quoi={t("La vie de la cité", "Residence life")} />
 
   return (
     <div className="min-h-dvh bg-background pb-12">
-      <MobileTopBar title="Activités & Vie de la cité" />
+      <MobileTopBar title={t("Activités & Vie de la cité", "Activities & residence life")} />
 
       <main className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-5 lg:px-8 lg:py-8">
         <section className="flex flex-col gap-1">
-          <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">Cités universitaires UY1</p>
-          <h2 className="text-xl font-semibold tracking-tight">Événements & Annonces</h2>
+          <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">{t("Cités universitaires UY1", "UY1 university residences")}</p>
+          <h2 className="text-xl font-semibold tracking-tight">{t("Événements & Annonces", "Events & announcements")}</h2>
         </section>
 
         {erreur && <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive">{erreur}</p>}
 
         {loaded && activites.length === 0 && (
-          <EmptyState icon={CalendarDays} title="Aucune activité" description="Aucun événement n'est programmé pour le moment." />
+          <EmptyState icon={CalendarDays} title={t("Aucune activité", "No activities")} description={t("Aucun événement n'est programmé pour le moment.", "There are no events scheduled right now.")} />
         )}
 
         <ul className="grid gap-3 md:grid-cols-2">
@@ -70,15 +73,15 @@ export default function EtudiantActivitesPage() {
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${categorieColor[a.categorie] ?? "bg-secondary"}`}
                   >
-                    {a.categorie}
+                    {libelleEtudiant(a.categorie, t, s)}
                   </span>
                   <Badge className={`border-0 text-xs hover:opacity-100 ${statutStyles[a.statut] ?? "bg-secondary"}`}>
-                    {a.statut}
+                    {libelleEtudiant(a.statut, t, s)}
                   </Badge>
                   {a.inscrit && (
                     <span className="flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
                       <Check className="h-3 w-3" strokeWidth={2.5} />
-                      Inscrit
+                      {t("Inscrit", "Registered")}
                     </span>
                   )}
                 </div>
@@ -91,7 +94,7 @@ export default function EtudiantActivitesPage() {
                 <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
                   <span className="flex items-center gap-1">
                     <CalendarDays className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    {a.date}
+                    {dateEtudiant(a.date, locale, intl)}
                   </span>
                   <span className="flex items-center gap-1">
                     <Clock className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -104,7 +107,7 @@ export default function EtudiantActivitesPage() {
                   {a.capacite > 0 && (
                     <span className="flex items-center gap-1">
                       <Users className="h-3.5 w-3.5" strokeWidth={1.75} />
-                      {a.inscrits}/{a.capacite} inscrits
+                      {a.inscrits}/{a.capacite}{t(" inscrits", " registered")}
                     </span>
                   )}
                 </div>
@@ -122,7 +125,7 @@ export default function EtudiantActivitesPage() {
                     }`}
                   >
                     {enCours === a.id && <Loader2 className="h-4 w-4 animate-spin" />}
-                    {a.inscrit ? "Se désinscrire" : "S'inscrire"}
+                    {a.inscrit ? t("Se désinscrire", "Cancel registration") : t("S'inscrire", "Register")}
                   </button>
                 )}
               </li>
@@ -132,7 +135,7 @@ export default function EtudiantActivitesPage() {
 
         {associations.length > 0 && (
           <section className="flex flex-col gap-3">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Associations</h2>
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">{t("Associations", "Student associations")}</h2>
             <ul className="grid gap-2 md:grid-cols-2">
               {associations.map((a) => (
                 <li key={a.nom} className="flex items-start gap-3 rounded-2xl border border-border bg-card p-4">
@@ -144,7 +147,7 @@ export default function EtudiantActivitesPage() {
                     <span className="text-xs text-muted-foreground">{a.description}</span>
                     <span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
                       <Users className="h-3.5 w-3.5" strokeWidth={1.75} />
-                      {a.membres} membres · Président : {a.president}
+                      {a.membres}{t(" membres · Président : ", " members · President: ")}{a.president}
                     </span>
                   </div>
                 </li>

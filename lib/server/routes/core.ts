@@ -3,16 +3,19 @@
 import crypto from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { UPLOAD_DIR, infoBase } from "../db"
+import { UPLOAD_DIR } from "../db"
 import {
-  audit, createSession, exiger, fail, fmtDate, hashPassword, int, json, oneOf, optStr, perimetre, route, sessionCookie, str,
-  toSessionUser, verifyPassword, type Ctx,
+  audit, cleReseau, createSession, exiger, exigerSessionComplete, fail, fmtDate, formulaire, hashPassword, int, json, lireSession, mfaObligatoire,
+  oneOf, optStr, perimetre, route, sessionCookie, str, toSessionUser, verifyPassword, type Ctx, type ModeSession,
 } from "../http"
 import {
-  addEvent, attribuerAuto, attribuerChambre, campagneEstOuverte, changerStatut, getDossierRow, getParametres, listBatiments, listChambres, notifier,
+  addEvent, attribuerAuto, attribuerChambre, campagneEstOuverte, changerStatut, dateDuJour, getDossierRow, getParametres, listBatiments, listChambres, notifier,
   payeDe, toDossier, toTransaction, TXN_SELECT,
 } from "../domain"
-import { extractFiche, operateur, paymentProvider, verifyWebhookSignature } from "../providers"
+import { operateur, paymentProvider, simulationPaiementAutorisee, verifyWebhookSignature } from "../providers"
+import { ImageDocumentInvalide, imagePourOcr, verifierPhotoIdentite } from "../images-documents"
+import { analyserDocument, OcrIndisponible } from "../ocr"
+import { analyserFichier } from "../antivirus"
 import { anneeCampagne } from "../seed"
 import { signerRecu, documentParCode, recuPayload, signatureValide, type RecuSignable } from "../signature"
 import { limiter, reinitialiserLimite } from "../rate-limit"
@@ -20,6 +23,7 @@ import { genererSecretTotp, otpauthUrl, verifierTotp } from "../totp"
 import { chiffrerFichier, dechiffrerFichier } from "../crypto-fichiers"
 import { journaliserAcces } from "../acces"
 import { calculateDynamicScore, estimerDistance } from "../../scoring"
+import { ageDansLimites, ageRevolu, messageLimiteAge, parseDateNaissance } from "../../age"
 import {
   ACCES, categoriesArchives, DEPARTEMENTS, INSTRUCTION, REGIONS,
   type CampagneInfo, type FicheLogementData, type OcrExtraction, type PaymentStoreState,
@@ -27,108 +31,178 @@ import {
 
 const COMPTA = ACCES.paiements
 
+/** Refuse une date de naissance hors des bornes d'âge fixées par l'administration. */
+function exigerAgeCite(dateNaissance: string, ageMin: number, ageMax: number) {
+  if (!parseDateNaissance(dateNaissance)) fail(400, "Date de naissance invalide.")
+  const age = ageRevolu(dateNaissance, dateDuJour())
+  if (age === null) fail(400, "Date de naissance invalide.")
+  if (age < 0) fail(400, "La date de naissance ne peut pas être dans le futur.")
+  if (!ageDansLimites(age, ageMin, ageMax)) fail(400, messageLimiteAge(ageMin, ageMax))
+}
+
 // ── Authentification ────────────────────────────────────────
 
-// Anti-force brute : 5 essais par identifiant sur 10 minutes, état persistant en base.
+const FENETRE_AUTH = 600_000
+const NO_STORE = { "Cache-Control": "no-store" }
+
+function sessionReponse(c: Ctx, u: Record<string, any>, mode: ModeSession, revoquerToutes = false, ok = false) {
+  if (revoquerToutes) c.db.run("DELETE FROM sessions WHERE user_id = ?", u.id)
+  else if (c.token) c.db.run("DELETE FROM sessions WHERE token = ?", c.token)
+  const token = createSession(c.db, u.id, mode)
+  return json({ ...(ok ? { ok: true } : {}), user: toSessionUser(u) }, { headers: { ...NO_STORE, "Set-Cookie": sessionCookie(token, mode) } })
+}
+
+function codeTotpFourni(value: unknown): string {
+  return typeof value === "string" && /^\d{6}$/.test(value) ? value : ""
+}
+
+function sessionPourModification(c: Ctx) {
+  const u = c.token && lireSession(c.db, c.token)
+  if (!u || u.id !== c.user.id) fail(401, "Veuillez vous connecter.")
+  return u
+}
+
+function reauthentifier(c: Ctx, u: Record<string, any>) {
+  const motDePasse = str(c.body.motDePasseActuel, "Mot de passe actuel")
+  if (!verifyPassword(motDePasse, u.password_hash)) fail(403, "Le mot de passe actuel est incorrect.")
+  if (u.totp_actif && !verifierTotp(u.totp_secret, codeTotpFourni(c.body.codeActuel)))
+    fail(403, "Le code de votre application d’authentification actuelle est requis et doit être valide.")
+}
+
+// Même limite que l'on saisisse l'adresse email ou le matricule du même compte.
 route("POST", "/auth/login", "public", (c) => {
   const identifiant = str(c.body.identifiant, "Identifiant").toLowerCase()
   const motDePasse = str(c.body.motDePasse, "Mot de passe")
-  const cle = `login:${identifiant}`
-  limiter(c.db, cle, 5, 600_000)
+  limiter(c.db, `login:reseau:${cleReseau(c.req)}`, 120, FENETRE_AUTH)
+  const compte = c.db.get("SELECT id, actif, password_hash FROM users WHERE email = ? OR matricule = ?", identifiant, identifiant.toUpperCase())
+  const cle = compte ? `login:compte:${compte.id}` : `login:identifiant:${identifiant}`
+  limiter(c.db, cle, 5, FENETRE_AUTH)
 
-  const u = c.db.get("SELECT * FROM users WHERE email = ? OR matricule = ?", identifiant, identifiant)
-  if (!u || !u.actif || !verifyPassword(motDePasse, u.password_hash))
+  if (!compte || !compte.actif || !verifyPassword(motDePasse, compte.password_hash))
     fail(401, "Identifiant ou mot de passe incorrect.")
-  if (u.totp_actif) {
-    const code = optStr(c.body.code, 6) ?? ""
-    if (!code) fail(401, "Code de vérification à deux facteurs requis.")
-    if (!verifierTotp(u.totp_secret, code)) fail(401, "Code de vérification invalide.")
-  }
-  reinitialiserLimite(c.db, cle)
-  return json({ user: toSessionUser(u) }, { headers: { "Set-Cookie": sessionCookie(createSession(c.db, u.id)) } })
+  return c.db.tx(() => {
+    const u = c.db.get("SELECT * FROM users WHERE id = ? AND actif = 1 AND password_hash = ?", compte.id, compte.password_hash)
+    if (!u) fail(401, "Identifiant ou mot de passe incorrect.")
+    if (u.totp_actif) {
+      if (!c.body.code) fail(401, "Code de vérification à deux facteurs requis.")
+      if (!verifierTotp(u.totp_secret, codeTotpFourni(c.body.code))) fail(401, "Code de vérification invalide.")
+    }
+    reinitialiserLimite(c.db, cle)
+    return sessionReponse(c, u, u.totp_actif ? "totp" : mfaObligatoire(u.role) ? "enrolement" : "password")
+  })
 })
 
 route("POST", "/auth/register", "public", (c) => {
-  const ip = c.req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local"
+  const ip = cleReseau(c.req)
   limiter(c.db, `register:${ip}`, 10, 3_600_000)
   const nom = str(c.body.nom, "Nom", 80)
   const prenom = str(c.body.prenom, "Prénom", 80)
   const email = str(c.body.email, "Email", 120).toLowerCase()
   const matricule = str(c.body.matricule, "Matricule", 20).toUpperCase().replace(/\s+/g, "")
   const telephone = str(c.body.telephone, "Téléphone", 30)
+  const dateNaissance = str(c.body.dateNaissance, "Date de naissance", 10)
   const motDePasse = str(c.body.motDePasse, "Mot de passe", 200)
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, "Adresse email invalide.")
+  const { ageMin, ageMax } = getParametres(c.db).campagne
+  exigerAgeCite(dateNaissance, ageMin, ageMax)
   // Chaque faculté ou école de l'université a son propre format : on ne contrôle que les caractères et la longueur.
   if (!/^[A-Z0-9][A-Z0-9/-]{3,19}$/.test(matricule)) fail(400, "Matricule invalide : 4 à 20 caractères, lettres, chiffres, tiret ou barre oblique.")
   if (motDePasse.length < 8) fail(400, "Le mot de passe doit contenir au moins 8 caractères.")
-  if (c.db.get("SELECT 1 FROM users WHERE email = ? OR matricule = ?", email, matricule))
-    fail(409, "Un compte existe déjà avec cet email ou ce matricule.")
-
-  const id = Number(
-    c.db.run(
-      "INSERT INTO users (role, nom, prenom, email, matricule, telephone, password_hash) VALUES ('ETUDIANT', ?, ?, ?, ?, ?, ?)",
-      nom, prenom, email, matricule, telephone, hashPassword(motDePasse),
-    ).lastInsertRowid,
-  )
-  const u = c.db.get("SELECT * FROM users WHERE id = ?", id)!
-  return json({ user: toSessionUser(u) }, { headers: { "Set-Cookie": sessionCookie(createSession(c.db, id)) } })
+  return c.db.tx(() => {
+    if (c.db.get("SELECT 1 FROM users WHERE email = ? OR matricule = ?", email, matricule))
+      fail(409, "Un compte existe déjà avec cet email ou ce matricule.")
+    const id = Number(c.db.run(
+      "INSERT INTO users (role, nom, prenom, email, matricule, telephone, date_naissance, password_hash) VALUES ('ETUDIANT', ?, ?, ?, ?, ?, ?, ?)",
+      nom, prenom, email, matricule, telephone, dateNaissance, hashPassword(motDePasse),
+    ).lastInsertRowid)
+    return sessionReponse(c, c.db.get("SELECT * FROM users WHERE id = ?", id)!, "password")
+  })
 })
 
 route("POST", "/auth/logout", "public", (c) => {
   if (c.token) c.db.run("DELETE FROM sessions WHERE token = ?", c.token)
-  return json({ ok: true }, { headers: { "Set-Cookie": sessionCookie(null) } })
+  return json({ ok: true }, { headers: { ...NO_STORE, "Set-Cookie": sessionCookie(null) } })
 })
 
-route("GET", "/auth/me", "public", (c) => ({ user: c.user ?? null }))
+route("GET", "/auth/me", "public", (c) => json({ user: c.user ?? null }, { headers: NO_STORE }))
 
 route("GET", "/health", "public", (c) => {
   c.db.get("SELECT 1")
-  return { ok: true, service: "dcou-digital-platform", uptime: Math.round(process.uptime()), node: process.version, base: infoBase() }
+  return { ok: true, service: "dcou-digital-platform" }
 })
 
 route("PATCH", "/auth/me", "auth", (c) => {
-  const nom = optStr(c.body.nom, 80) ?? c.user.nom
-  const prenom = optStr(c.body.prenom, 80) ?? c.user.prenom
-  c.db.run("UPDATE users SET nom = ?, prenom = ?, telephone = ? WHERE id = ?", nom, prenom, optStr(c.body.telephone, 30), c.user.id)
-  if (c.body.motDePasse !== undefined) {
-    const mdp = str(c.body.motDePasse, "Mot de passe", 200)
+  const mdp = c.body.motDePasse === undefined ? undefined : str(c.body.motDePasse, "Nouveau mot de passe", 200)
+  const cle = `reauth:${c.user.id}`
+  if (mdp !== undefined) {
     if (mdp.length < 8) fail(400, "Le mot de passe doit contenir au moins 8 caractères.")
-    c.db.run("UPDATE users SET password_hash = ? WHERE id = ?", hashPassword(mdp), c.user.id)
-    // Les autres appareils sont déconnectés.
-    c.db.run("DELETE FROM sessions WHERE user_id = ? AND token <> ?", c.user.id, c.token ?? "")
+    limiter(c.db, cle, 5, FENETRE_AUTH)
   }
-  return { user: toSessionUser(c.db.get("SELECT * FROM users WHERE id = ?", c.user.id)!) }
+  return c.db.tx(() => {
+    const u = sessionPourModification(c)
+    exigerSessionComplete(toSessionUser(u), "PATCH", "/auth/me")
+    if (mdp !== undefined) reauthentifier(c, u)
+    const nom = optStr(c.body.nom, 80) ?? u.nom
+    const prenom = optStr(c.body.prenom, 80) ?? u.prenom
+    const telephone = c.body.telephone === undefined ? u.telephone : optStr(c.body.telephone, 30)
+    c.db.run("UPDATE users SET nom = ?, prenom = ?, telephone = ? WHERE id = ?", nom, prenom, telephone, u.id)
+    const profil = { ...u, nom, prenom, telephone }
+    if (mdp === undefined) return json({ user: toSessionUser(profil) }, { headers: NO_STORE })
+    c.db.run("UPDATE users SET password_hash = ? WHERE id = ?", hashPassword(mdp), u.id)
+    reinitialiserLimite(c.db, cle)
+    audit(c, "Mot de passe modifié", "Sessions précédentes révoquées")
+    return sessionReponse(c, profil, u.totp_actif ? "totp" : "password", true)
+  })
 })
 
 // ── Double authentification TOTP ────────────────────────────
 
 route("POST", "/auth/2fa/setup", "auth", (c) => {
-  limiter(c.db, `2fa-setup:${c.user.id}`, 10, 3_600_000)
-  const secret = genererSecretTotp()
-  c.db.run("UPDATE users SET totp_secret = ?, totp_actif = 0 WHERE id = ?", secret, c.user.id)
-  return { secret, otpauthUrl: otpauthUrl(secret, c.user.email) }
+  const cle = `reauth:${c.user.id}`
+  limiter(c.db, `2fa-setup:${c.user.id}`, 8, 3_600_000)
+  limiter(c.db, cle, 5, FENETRE_AUTH)
+  return c.db.tx(() => {
+    const u = sessionPourModification(c)
+    reauthentifier(c, u)
+    const secret = genererSecretTotp()
+    c.db.run(
+      "UPDATE sessions SET totp_pending_secret = ?, totp_pending_expires_at = datetime('now', '+10 minutes') WHERE token = ?",
+      secret, c.token!,
+    )
+    reinitialiserLimite(c.db, cle)
+    audit(c, "Configuration TOTP commencée", u.totp_actif ? "Remplacement d’une application" : "Première inscription")
+    return json({ secret, otpauthUrl: otpauthUrl(secret, u.email) }, { headers: NO_STORE })
+  })
 })
 
 route("POST", "/auth/2fa/activer", "auth", (c) => {
-  limiter(c.db, `2fa-code:${c.user.id}`, 8, 600_000)
-  const code = str(c.body.code, "Code", 6)
-  const u = c.db.get("SELECT totp_secret FROM users WHERE id = ?", c.user.id)!
-  if (!verifierTotp(u.totp_secret, code)) fail(400, "Code de vérification invalide ou expiré.")
-  c.db.run("UPDATE users SET totp_actif = 1 WHERE id = ?", c.user.id)
-  reinitialiserLimite(c.db, `2fa-code:${c.user.id}`)
-  audit(c, "Double authentification activée", "Application d'authentification (TOTP)")
-  return { ok: true }
+  const cle = `2fa-activation:${c.user.id}`
+  limiter(c.db, cle, 8, FENETRE_AUTH)
+  return c.db.tx(() => {
+    const u = sessionPourModification(c)
+    if (!u.totp_pending_secret) fail(409, "Aucune configuration en cours ou elle a expiré. Recommencez la configuration.")
+    if (!verifierTotp(u.totp_pending_secret, codeTotpFourni(c.body.code)))
+      fail(400, "Code de la nouvelle application invalide ou expiré.")
+    c.db.run("UPDATE users SET totp_actif = 1, totp_secret = ? WHERE id = ?", u.totp_pending_secret, u.id)
+    reinitialiserLimite(c.db, cle)
+    audit(c, u.totp_actif ? "Application TOTP remplacée" : "Double authentification activée", "Sessions précédentes révoquées")
+    return sessionReponse(c, { ...u, totp_actif: 1 }, "totp", true, true)
+  })
 })
 
 route("POST", "/auth/2fa/desactiver", "auth", (c) => {
-  limiter(c.db, `2fa-code:${c.user.id}`, 8, 600_000)
-  const code = str(c.body.code, "Code", 6)
-  const u = c.db.get("SELECT totp_secret, totp_actif FROM users WHERE id = ?", c.user.id)!
-  if (!u.totp_actif || !verifierTotp(u.totp_secret, code)) fail(400, "Code de vérification invalide ou expiré.")
-  c.db.run("UPDATE users SET totp_actif = 0, totp_secret = NULL WHERE id = ?", c.user.id)
-  reinitialiserLimite(c.db, `2fa-code:${c.user.id}`)
-  audit(c, "Double authentification désactivée", "Application d'authentification (TOTP)")
-  return { ok: true }
+  const cle = `reauth:${c.user.id}`
+  limiter(c.db, cle, 5, FENETRE_AUTH)
+  return c.db.tx(() => {
+    const u = sessionPourModification(c)
+    if (mfaObligatoire(u.role)) fail(403, "Le personnel doit conserver la double authentification. Vous pouvez remplacer votre application.")
+    if (!u.totp_actif) fail(409, "La double authentification n’est pas activée.")
+    reauthentifier(c, u)
+    c.db.run("UPDATE users SET totp_actif = 0, totp_secret = NULL WHERE id = ?", u.id)
+    reinitialiserLimite(c.db, cle)
+    audit(c, "Double authentification désactivée", "Sessions précédentes révoquées")
+    return sessionReponse(c, { ...u, totp_actif: 0 }, "password", true, true)
+  })
 })
 
 // ── Fichiers ────────────────────────────────────────────────
@@ -142,51 +216,79 @@ const typesAcceptes: Record<string, { mime: string; magic?: number[] }> = {
   ".xlsx": { mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", magic: [0x50, 0x4b] },
 }
 const TAILLE_MAX = 10 * 1024 * 1024
+export const TAILLE_FORMULAIRE_FICHIER = TAILLE_MAX + 64 * 1024
+const PHOTO_4X4 = "02 photos 4×4"
 
 /** Contrôle (extension, taille, signature binaire) puis enregistre le fichier hors de la racine web. */
-export async function enregistrerFichier(c: Ctx, file: unknown): Promise<{ id: string; nom: string; taille: number; ext: string }> {
+export async function enregistrerFichier(c: Ctx, file: unknown, photoIdentite = false): Promise<{ id: string; nom: string; taille: number; ext: string; avertissement?: string }> {
+  limiter(c.db, `fichiers:${c.user.id}`, 60, 3_600_000)
   if (!(file instanceof File)) fail(400, "Aucun fichier reçu.")
   const ext = path.extname(file.name).toLowerCase()
   const type = typesAcceptes[ext]
   if (!type) fail(400, "Format non accepté (PDF, JPG, PNG, DOCX, XLSX).")
   if (file.size === 0 || file.size > TAILLE_MAX) fail(400, "Fichier vide ou trop volumineux (10 Mo maximum).")
-  const data = Buffer.from(await file.arrayBuffer())
+  let data: Buffer = Buffer.from(await file.arrayBuffer())
   if (type.magic && !type.magic.every((b, i) => data[i] === b)) fail(400, "Le contenu du fichier ne correspond pas à son extension.")
+  const securite = await analyserFichier(data)
+  if (securite === "detecte") fail(400, "L’analyse de sécurité a refusé le fichier.")
+  if (securite === "indisponible") fail(503, "L’analyse de sécurité est indisponible. Réessayez plus tard.")
+  let avertissement: string | undefined
+  if (photoIdentite) {
+    if (!type.mime.startsWith("image/")) fail(400, "La photo 4 × 4 doit être au format JPG ou PNG.")
+    try {
+      const photo = await verifierPhotoIdentite(data, ext)
+      data = photo.fichier
+      avertissement = photo.avertissement
+    } catch (e) {
+      if (e instanceof ImageDocumentInvalide) fail(400, e.message)
+      throw e
+    }
+  }
 
   const id = crypto.randomUUID()
-  fs.mkdirSync(UPLOAD_DIR, { recursive: true })
-  fs.writeFileSync(path.join(UPLOAD_DIR, id + ext), chiffrerFichier(c.db, data))
-  const nom = path.basename(file.name).slice(0, 120)
-  c.db.run("INSERT INTO files (id, nom, mime, taille, chemin, owner_id) VALUES (?, ?, ?, ?, ?, ?)", id, nom, type.mime, file.size, id + ext, c.user.id)
-  return { id, nom, taille: file.size, ext }
+  fs.mkdirSync(UPLOAD_DIR, { recursive: true, mode: 0o700 })
+  const chemin = path.join(UPLOAD_DIR, id + ext)
+  const nom = Array.from(path.basename(file.name).replace(/[\p{Cc}\p{Cf}]/gu, "") || `document${ext}`).slice(0, 120).join("")
+  try {
+    fs.writeFileSync(chemin, chiffrerFichier(c.db, data), { mode: 0o600 })
+    c.db.run("INSERT INTO files (id, nom, mime, taille, chemin, owner_id, photo_identite) VALUES (?, ?, ?, ?, ?, ?, ?)", id, nom, type.mime, data.length, id + ext, c.user.id, photoIdentite ? 1 : 0)
+  } catch (e) {
+    fs.rmSync(chemin, { force: true })
+    throw e
+  }
+  return { id, nom, taille: data.length, ext, avertissement }
 }
 
 route("POST", "/files", "auth", async (c) => {
-  const form = await c.req.formData().catch(() => fail(400, "Envoi de fichier invalide."))
-  const f = await enregistrerFichier(c, form.get("file"))
-  return { id: f.id, nom: f.nom }
+  const form = await formulaire(c.req, TAILLE_FORMULAIRE_FICHIER)
+  const usage = form.get("usage")
+  if (usage !== null && usage !== "photo-identite") fail(400, "Usage du fichier non reconnu.")
+  const f = await enregistrerFichier(c, form.get("file"), usage === "photo-identite")
+  return { id: f.id, nom: f.nom, avertissement: f.avertissement }
 })
 
 /** Un fichier n'est lisible que par son auteur et par les rôles qui traitent l'objet auquel il est rattaché. */
 function fichierLisible(c: Ctx, f: Record<string, any>): boolean {
   const { role } = c.user
   if (f.owner_id === c.user.id || role === "ADMIN") return true
-  const piece = c.db.get(
+  const pieces = c.db.all(
     `SELECT p.nom, d.user_id AS dossier_user_id, d.commission_statut,
        (SELECT ch.batiment FROM dossiers dd JOIN chambres ch ON ch.numero = dd.chambre WHERE dd.numero = p.dossier) AS batiment
-     FROM pieces p JOIN dossiers d ON d.numero = p.dossier WHERE p.file_id = ? LIMIT 1`,
+     FROM pieces p JOIN dossiers d ON d.numero = p.dossier WHERE p.file_id = ?`,
     f.id,
   )
-  if (piece) {
+  if (pieces.some((piece) => {
     if (role === "GESTIONNAIRE") return true
-    // La commission ne lit que les pièces des dossiers qui lui ont été transmis.
     if (role === "COMMISSION") return piece.commission_statut !== null
-    // La photo d'identité sert à reconnaître l'étudiant : le comptable la voit, le concierge celle de ses résidents.
-    if (!/photo/i.test(piece.nom) || !String(f.mime).startsWith("image/")) return false
+    if (String(piece.nom).toLocaleLowerCase("fr") !== PHOTO_4X4 || !String(f.mime).startsWith("image/")) return false
     return role === "COMPTABLE" || (role === "CONCIERGE" && !!piece.batiment && piece.batiment === c.user.batiment)
-  }
-  const archive = c.db.get<{ categorie: string }>("SELECT categorie FROM archives WHERE file_id = ?", f.id)
-  if (archive) return categoriesArchives(role).includes(archive.categorie)
+  })) return true
+  const coffre = c.db.all(`SELECT d.user_id, ch.batiment FROM documents_coffre dc
+    JOIN dossiers d ON d.numero = dc.dossier LEFT JOIN chambres ch ON ch.numero = d.chambre WHERE dc.file_id = ?`, f.id)
+  if (coffre.some((doc) => role === "GESTIONNAIRE" || (role === "ETUDIANT" && doc.user_id === c.user.id)
+    || (role === "CONCIERGE" && !!doc.batiment && doc.batiment === c.user.batiment))) return true
+  const archives = c.db.all<{ categorie: string }>("SELECT categorie FROM archives WHERE file_id = ?", f.id)
+  if (archives.some((a) => categoriesArchives(role).includes(a.categorie))) return true
   const ticket = c.db.get<{ cite: string }>("SELECT cite FROM tickets WHERE photo_id = ?", f.id)
   if (ticket) return role === "GESTIONNAIRE" || (role === "CONCIERGE" && ticket.cite === `Bâtiment ${c.user.batiment}`)
   return false
@@ -197,34 +299,45 @@ route("GET", "/files/:id", "auth", (c) => {
   if (!f || !fichierLisible(c, f)) fail(404, "Fichier introuvable.")
   journaliserAcces(c, "lecture", "fichier", f.nom)
   const data = dechiffrerFichier(c.db, fs.readFileSync(path.join(UPLOAD_DIR, f.chemin)))
+  const disposition = !String(f.mime).startsWith("image/") || c.url.searchParams.has("download") ? "attachment" : "inline"
   return new Response(new Uint8Array(data), {
     headers: {
       "Content-Type": f.mime,
-      "Content-Disposition": `${c.url.searchParams.has("download") ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(f.nom)}`,
+      "Content-Disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(f.nom).replace(/[!'()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16)}`)}`,
       "X-Content-Type-Options": "nosniff",
       "Cache-Control": "private, no-store",
     },
   })
 })
 
-route("POST", "/ocr", "auth", async (c) => {
-  const f = c.db.get("SELECT * FROM files WHERE id = ? AND owner_id = ?", str(c.body.fileId, "Fichier"), c.user.id)
-  if (!f) fail(404, "Fichier introuvable.")
-  const lu = getParametres(c.db).options.validationOcr
-    ? await extractFiche(dechiffrerFichier(c.db, fs.readFileSync(path.join(UPLOAD_DIR, f.chemin))))
-    : null
-  if (lu) return lu
-  // Sans moteur OCR, on pré-remplit avec ce que l'on sait du compte ; l'étudiant complète.
-  const pre: OcrExtraction = {
-    nom: c.user.nom, prenom: c.user.prenom, dateNaissance: "", lieuNaissance: "",
-    telephone: c.user.telephone ?? "", email: c.user.email, matricule: c.user.matricule ?? "",
-    faculte: c.user.faculte ?? "", niveau: c.user.niveau ?? "", anneeAcademique: getParametres(c.db).campagne.annee,
-    adresseFamille: "", boursier: false, confidence: 0,
+route("POST", "/ocr", ["ETUDIANT"], async (c): Promise<OcrExtraction> => {
+  if (!getParametres(c.db).options.validationOcr) fail(409, "La lecture automatique n’est pas activée pour cette campagne.")
+  limiter(c.db, `ocr:${c.user.id}`, 12, 3_600_000)
+  let data: Buffer
+  if (c.req.headers.get("content-type")?.startsWith("multipart/form-data")) {
+    const scan = (await formulaire(c.req, TAILLE_FORMULAIRE_FICHIER)).get("file")
+    if (!(scan instanceof File) || scan.size === 0 || scan.size > TAILLE_MAX) fail(400, "Ajoutez une image JPG ou PNG (10 Mo maximum).")
+    data = Buffer.from(await scan.arrayBuffer())
+  } else {
+    const f = c.db.get("SELECT * FROM files WHERE id = ? AND owner_id = ?", str(c.body.fileId, "Fichier"), c.user.id)
+    if (!f) fail(404, "Fichier introuvable.")
+    data = dechiffrerFichier(c.db, fs.readFileSync(path.join(UPLOAD_DIR, f.chemin)))
   }
-  return pre
+  try {
+    return await analyserDocument(await imagePourOcr(data))
+  } catch (e) {
+    if (e instanceof ImageDocumentInvalide) fail(400, e.message)
+    if (e instanceof OcrIndisponible) fail(503, e.message)
+    throw e
+  }
 })
 
 // ── Campagne ────────────────────────────────────────────────
+
+route("GET", "/acces-cite", "public", (c) => {
+  const { ageMin, ageMax } = getParametres(c.db).campagne
+  return { ageMin, ageMax }
+})
 
 route("GET", "/campagne", "auth", (c) => {
   const p = getParametres(c.db)
@@ -238,10 +351,14 @@ route("GET", "/campagne", "auth", (c) => {
   const info: CampagneInfo = {
     etablissements: p.etablissements,
     maquette3d: p.options.maquette3d,
+    validationOcr: p.options.validationOcr,
+    paiementMomo: p.options.paiementMomo,
     annee: p.campagne.annee,
     depotOuvert: campagneEstOuverte(p.campagne),
     dateDebut: fmtDate(p.campagne.dateDebut),
     dateFin: fmtDate(p.campagne.dateFin),
+    ageMin: p.campagne.ageMin,
+    ageMax: p.campagne.ageMax,
     tarifs: p.tarifs,
     cites: [...cites.values()],
   }
@@ -295,22 +412,38 @@ route("POST", "/dossiers", ["ETUDIANT"], (c) => {
   const faculte = oneOf(b.faculte, p.etablissements, "Établissement")
   const adresse = optStr(b.adresseFamille)
   const lieu = optStr(b.lieuNaissance, 80)
+  const dateNaissance = str(b.dateNaissance, "Date de naissance", 30)
+  exigerAgeCite(dateNaissance, p.campagne.ageMin, p.campagne.ageMax)
+  if (c.user.dateNaissance && JSON.stringify(parseDateNaissance(dateNaissance)) !== JSON.stringify(parseDateNaissance(c.user.dateNaissance)))
+    fail(400, "La date de naissance doit correspondre à celle du compte.")
   const typeEtudiant = b.typeEtudiant === "ancien" ? "ancien" : "nouveau"
-  const pieces: { nom: string; fichier: string | null; fileId: string | null }[] = (Array.isArray(b.pieces) ? b.pieces : []).map(
-    (x: Record<string, unknown>) => ({ nom: str(x.nom, "Pièce", 120).trim(), fichier: optStr(x.fichier, 120), fileId: optStr(x.fileId, 40) }),
-  )
+  const saisies: unknown[] = Array.isArray(b.pieces) ? b.pieces : []
+  if (saisies.length > 20) fail(400, "Trop de pièces jointes.")
+  const pieces = saisies.map((valeur) => {
+    if (!valeur || typeof valeur !== "object") fail(400, "Pièce jointe invalide.")
+    const x = valeur as Record<string, unknown>
+    const nom = str(x.nom, "Pièce", 120)
+    const fileId = str(x.fileId, "Identifiant du fichier", 40)
+    const f = c.db.get<{ nom: string; photo_identite: number }>("SELECT nom, photo_identite FROM files WHERE id = ? AND owner_id = ?", fileId, c.user.id)
+    if (!f) fail(400, `Fichier invalide pour « ${nom} ».`)
+    if (nom.toLocaleLowerCase("fr") === PHOTO_4X4 && !f.photo_identite) fail(400, "Importez la photo depuis la rubrique 4 × 4 pour la faire vérifier.")
+    return { nom, fichier: f.nom, fileId }
+  })
   // La fiche de logement est produite par la plateforme : restent la CNI, l'acte de naissance, le reçu et les photos.
   const requises = [
     "Carte Nationale d'Identité",
     "Acte de naissance",
-    "02 photos 4×4",
+    PHOTO_4X4,
     typeEtudiant === "ancien" ? "Reçu des droits universitaires (anciens)" : "Reçu de préinscription (nouveaux)",
   ]
   const nomsPieces = new Set<string>()
+  const idsPieces = new Set<string>()
   for (const x of pieces) {
     const cle = x.nom.toLocaleLowerCase("fr")
     if (nomsPieces.has(cle)) fail(400, `La pièce « ${x.nom} » est fournie en double.`)
+    if (idsPieces.has(x.fileId)) fail(400, "Chaque pièce doit avoir son propre fichier.")
     nomsPieces.add(cle)
+    idsPieces.add(x.fileId)
   }
   const manquantes = requises.filter((nom) => !nomsPieces.has(nom.toLocaleLowerCase("fr")))
   if (manquantes.length) fail(400, `Pièces justificatives obligatoires manquantes : ${manquantes.join(", ")}.`)
@@ -346,8 +479,6 @@ route("POST", "/dossiers", ["ETUDIANT"], (c) => {
     engagementLe: fmtDate(new Date().toISOString()),
   }
   const handicap = b.handicap === true
-  for (const x of pieces)
-    if (x.fileId && !c.db.get("SELECT 1 FROM files WHERE id = ? AND owner_id = ?", x.fileId, c.user.id)) fail(400, `Fichier invalide pour « ${x.nom} ».`)
 
   const { km, ville } = estimerDistance(adresse ?? undefined, lieu ?? undefined)
   const boursier = b.boursier === true
@@ -363,12 +494,12 @@ route("POST", "/dossiers", ["ETUDIANT"], (c) => {
          lieu_naissance, faculte, niveau, annee, adresse, boursier, type_etudiant, distance_km, ville, total, handicap, fiche)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       numero, c.user.id, nom, prenom, c.user.matricule ?? str(b.matricule, "Matricule", 20), cite, typeChambre, score,
-      optStr(b.telephone, 30), optStr(b.email, 120), optStr(b.dateNaissance, 30), lieu, faculte, niveau, p.campagne.annee,
+      optStr(b.telephone, 30), optStr(b.email, 120), dateNaissance, lieu, faculte, niveau, p.campagne.annee,
       adresse, boursier ? 1 : 0, typeEtudiant, km, ville, p.tarifs[typeChambre], handicap ? 1 : 0, JSON.stringify(fiche),
     )
     for (const x of pieces) c.db.run("INSERT INTO pieces (dossier, nom, fichier, file_id) VALUES (?, ?, ?, ?)", numero, x.nom, x.fichier, x.fileId)
     addEvent(c.db, numero, "Dépôt du dossier numérique", `Fiche de logement remplie et engagement approuvé en ligne — ${pieces.length} pièce(s) jointe(s)`, "soumission")
-    c.db.run("UPDATE users SET faculte = ?, niveau = ? WHERE id = ?", faculte, niveau, c.user.id)
+    c.db.run("UPDATE users SET faculte = ?, niveau = ?, date_naissance = COALESCE(NULLIF(date_naissance, ''), ?) WHERE id = ?", faculte, niveau, dateNaissance, c.user.id)
     notifier(c.db, c.user.id, "statut", `Dossier ${numero} enregistré`, "Votre demande de logement a bien été transmise à la DCOU.", "Statut dossier")
     audit(c, "Dossier déposé", `${numero} — ${prenom} ${nom}`)
     return toDossier(c.db, getDossierRow(c.db, numero))
@@ -385,6 +516,7 @@ route("PATCH", "/dossiers/:numero", INSTRUCTION, (c) => {
     }
     if (c.body.statut !== undefined) {
       const statut = oneOf(c.body.statut, ["Soumis", "En examen", "Retenu", "Refusé"] as const, "Statut")
+      if (statut === "Retenu") fail(409, "Seule la commission peut retenir un dossier lors d’une délibération.")
       const motif = statut === "Refusé" ? str(c.body.reason, "Motif du refus", 500) : (optStr(c.body.reason, 500) ?? "Action de l'administration DCOU")
       changerStatut(c.db, numero, statut, motif)
       audit(c, `Dossier ${statut.toLowerCase()}`, `${numero} — ${motif}`)
@@ -432,13 +564,20 @@ route("POST", "/dossiers/:numero/pieces", "auth", (c) => {
   const r = dossierAccessible(c, c.params.numero)
   if (c.staff) exiger(c, INSTRUCTION)
   if (!c.staff && r.statut === "Attribué") fail(409, "Un dossier attribué n'accepte plus de nouvelles pièces.")
-  const nom = str(c.body.nom, "Intitulé de la pièce", 120).trim()
-  const fileId = optStr(c.body.fileId, 40)
-  if (fileId && !c.db.get("SELECT 1 FROM files WHERE id = ? AND owner_id = ?", fileId, c.user.id)) fail(400, "Fichier invalide.")
-  if (c.db.get("SELECT 1 FROM pieces WHERE dossier = ? AND nom = ?", r.numero, nom)) fail(409, "Une pièce porte déjà cet intitulé.")
-  c.db.run("INSERT INTO pieces (dossier, nom, fichier, file_id) VALUES (?, ?, ?, ?)", r.numero, nom, optStr(c.body.fichier, 120), fileId)
-  addEvent(c.db, r.numero, `Ajout du document « ${nom} »`, "Pièce complémentaire téléversée", "soumission")
-  return toDossier(c.db, getDossierRow(c.db, r.numero))
+  const nom = str(c.body.nom, "Intitulé de la pièce", 120)
+  const fileId = str(c.body.fileId, "Identifiant du fichier", 40)
+  const fichier = c.db.get<{ nom: string; photo_identite: number }>("SELECT nom, photo_identite FROM files WHERE id = ? AND owner_id = ?", fileId, c.user.id)
+  if (!fichier) fail(400, "Fichier invalide.")
+  if (nom.toLocaleLowerCase("fr") === PHOTO_4X4 && !fichier.photo_identite) fail(400, "Importez une photo 4 × 4 vérifiée.")
+  return c.db.tx(() => {
+    const existante = c.db.all<{ nom: string; statut: string }>("SELECT nom, statut FROM pieces WHERE dossier = ?", r.numero)
+      .find((piece) => piece.nom.toLocaleLowerCase("fr") === nom.toLocaleLowerCase("fr"))
+    if (existante && existante.statut !== "Refusé") fail(409, "Une pièce porte déjà cet intitulé.")
+    if (existante) c.db.run("UPDATE pieces SET fichier = ?, file_id = ?, statut = 'En attente' WHERE dossier = ? AND nom = ?", fichier.nom, fileId, r.numero, existante.nom)
+    else c.db.run("INSERT INTO pieces (dossier, nom, fichier, file_id) VALUES (?, ?, ?, ?)", r.numero, nom, fichier.nom, fileId)
+    addEvent(c.db, r.numero, `${existante ? "Remplacement" : "Ajout"} du document « ${nom} »`, "Pièce téléversée", "soumission")
+    return toDossier(c.db, getDossierRow(c.db, r.numero))
+  })
 })
 
 route("PATCH", "/dossiers/:numero/pieces", INSTRUCTION, (c) => {
@@ -468,7 +607,7 @@ route("POST", "/dossiers/:numero/recours", ["ETUDIANT"], (c) => {
 
 route("PATCH", "/dossiers/:numero/recours", [...INSTRUCTION, "COMMISSION"], (c) => {
   const { numero } = c.params
-  const r = getDossierRow(c.db, numero)
+  const r = dossierAccessible(c, numero)
   const rec = c.db.get("SELECT * FROM recours WHERE dossier = ?", numero)
   if (!rec || rec.statut !== "Déposé") fail(409, "Aucun recours en attente pour ce dossier.")
   const statut = oneOf(c.body.statut, ["Accepté", "Rejeté"] as const, "Décision")
@@ -676,7 +815,7 @@ route("POST", "/paiements", ["ETUDIANT", ...COMPTA], async (c) => {
   const params = getParametres(c.db)
   let telephone: string | null = null
   if (moyen !== "banque") {
-    if (!params.options.paiementMomo) fail(409, "Le paiement Mobile Money est momentanément désactivé.")
+    if (!simulationPaiementAutorisee() || !params.options.paiementMomo) fail(409, "Le paiement Mobile Money est momentanément désactivé.")
     telephone = str(c.body.telephone, "Téléphone", 30).replace(/\D/g, "").replace(/^237/, "")
     const op = operateur(telephone)
     if (!op) fail(400, "Numéro de téléphone invalide (9 chiffres commençant par 6).")
@@ -687,7 +826,7 @@ route("POST", "/paiements", ["ETUDIANT", ...COMPTA], async (c) => {
   const ref = `TXN-${n}`
   const annee = params.campagne.annee.match(/\d{4}/)?.[0] ?? anneeCampagne()
   const recu = `REC-${annee}-${n}`
-  const code = `UY1-DCOU-${crypto.randomBytes(5).toString("hex").toUpperCase().slice(0, 8)}`
+  const code = `UY1-DCOU-${crypto.randomBytes(16).toString("hex").toUpperCase()}`
 
   // Réservation atomique : la ligne « En cours » est créée avant l'appel à l'opérateur.
   // Deux requêtes concurrentes ne peuvent donc pas engager plus que le solde restant.
@@ -760,6 +899,7 @@ route("PATCH", "/paiements/:ref", COMPTA, (c) => {
 
 // Notification asynchrone de l'opérateur. Corps : { "providerRef": "...", "status": "SUCCESSFUL" | "FAILED" }
 route("POST", "/paiements/webhook", "public", (c) => {
+  if (!simulationPaiementAutorisee()) fail(404, "Connecteur de paiement non configuré.")
   if (!verifyWebhookSignature(c.raw, c.req.headers.get("x-signature"), c.req.headers.get("x-timestamp")))
     fail(401, "Signature ou horodatage invalide.")
   const providerRef = str(c.body.providerRef, "providerRef", 120)
@@ -777,39 +917,21 @@ route("POST", "/paiements/webhook", "public", (c) => {
 })
 
 route("GET", "/verification/:code", "public", (c) => {
+  limiter(c.db, `verification:${cleReseau(c.req)}`, 120, 60_000)
   const code = c.params.code.trim().toUpperCase()
-  const url = `${c.url.origin}/verification?code=${encodeURIComponent(code)}`
-  const doc = documentParCode(c.db, code)
-  if (doc) {
-    if (!signatureValide(c.db, doc.payload, doc.signature)) return { valide: false }
-    let data: any
-    try {
-      data = JSON.parse(doc.payload)
-    } catch {
-      return { valide: false }
-    }
-    if (doc.type === "RECU") {
-      const p = c.db.get<RecuSignable & Record<string, any>>(`${TXN_SELECT} WHERE upper(p.code) = ? AND p.statut = 'Confirmé'`, code)
-      // Le reçu n'est valide que si les données actuelles correspondent au contenu signé.
-      if (!p || recuPayload(p) !== doc.payload) return { valide: false }
-      const t = toTransaction(p)
-      return {
-        valide: true, type: "RECU", code: doc.code, signature: doc.signature, verificationUrl: url, signeLe: doc.created_at,
-        recuNumero: t.recuNumero, ref: t.ref, nom: t.nom, matricule: t.matricule, montant: t.montant, moyen: t.moyen,
-        date: `${t.date} à ${t.heure}`, chambre: t.chambre, statut: t.statut,
-      }
-    }
-    return { valide: true, type: "PV", code: doc.code, signature: doc.signature, verificationUrl: url, signeLe: doc.created_at, pv: data }
+  const reponse = (data: object) => json(data, { headers: NO_STORE })
+  if (!/^[A-Z0-9-]{1,100}$/.test(code)) return reponse({ valide: false })
+  const recu = (code.startsWith("REC-") || code.startsWith("UY1-DCOU-"))
+    ? c.db.get<RecuSignable & Record<string, any>>(`${TXN_SELECT} WHERE (upper(p.code) = ? OR upper(p.recu) = ?) AND p.statut = 'Confirmé'`, code, code)
+    : undefined
+  const signe = documentParCode(c.db, recu?.code ?? code)
+  if (!signe || !signatureValide(c.db, signe.payload, signe.signature)) return reponse({ valide: false })
+  const verificationUrl = `${c.url.origin}/verification?code=${encodeURIComponent(signe.code)}`
+  const preuve = { valide: true, type: signe.type, code: signe.code, verificationUrl, signeLe: signe.created_at }
+  if (signe.type === "RECU") {
+    if (!recu || recuPayload(recu) !== signe.payload) return reponse({ valide: false })
+    const t = toTransaction(recu)
+    return reponse({ ...preuve, signature: signe.signature, recuNumero: t.recuNumero, montant: t.montant, date: t.date })
   }
-  const p = c.db.get<RecuSignable & Record<string, any>>(`${TXN_SELECT} WHERE (upper(p.recu) = ? OR upper(p.code) = ?) AND p.statut = 'Confirmé'`, code, code)
-  if (!p) return { valide: false }
-  // Un reçu confirmé ancien peut précéder l'introduction des signatures : on le signe à la première vérification.
-  const signe = documentParCode(c.db, p.code) ?? signerRecu(c.db, p)
-  const t = toTransaction(p)
-  return {
-    valide: signatureValide(c.db, signe.payload, signe.signature), type: "RECU", code: signe.code, signature: signe.signature,
-    verificationUrl: `${c.url.origin}/verification?code=${encodeURIComponent(signe.code)}`, signeLe: signe.created_at,
-    recuNumero: t.recuNumero, ref: t.ref, nom: t.nom, matricule: t.matricule, montant: t.montant, moyen: t.moyen,
-    date: `${t.date} à ${t.heure}`, chambre: t.chambre, statut: t.statut,
-  }
+  return reponse(preuve)
 })

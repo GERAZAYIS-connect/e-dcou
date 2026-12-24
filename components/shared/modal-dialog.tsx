@@ -1,7 +1,8 @@
 "use client"
 
-import { ReactNode, useEffect } from "react"
+import { ReactNode, useEffect, useId } from "react"
 import { X } from "lucide-react"
+import { useI18n } from "@/lib/i18n/client"
 
 interface ModalDialogProps {
   isOpen: boolean
@@ -22,6 +23,8 @@ export function ModalDialog({
   footer,
   maxWidth = "md",
 }: ModalDialogProps) {
+  const { t } = useI18n()
+  const titreId = useId()
   useEffect(() => {
     if (isOpen) {
       document.body.style.overflow = "hidden"
@@ -52,19 +55,21 @@ export function ModalDialog({
 
       {/* Modal Card */}
       <div
+        role="dialog"
+        aria-labelledby={titreId}
         className={`relative z-10 w-full ${maxWidthClass} rounded-3xl border border-border bg-card p-5 sm:p-6 shadow-2xl animate-in zoom-in-95 duration-200`}
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-4">
           <div className="flex flex-col">
-            <h3 className="text-base font-semibold tracking-tight">{title}</h3>
+            <h3 id={titreId} className="text-base font-semibold tracking-tight">{title}</h3>
             {subtitle && <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>}
           </div>
 
           <button
             onClick={onClose}
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-            aria-label="Fermer"
+            aria-label={t("Fermer", "Close")}
           >
             <X className="h-4 w-4" strokeWidth={2} />
           </button>

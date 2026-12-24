@@ -2,6 +2,7 @@
 
 import { ReactNode } from "react"
 import { Search, X, SlidersHorizontal } from "lucide-react"
+import { useI18n } from "@/lib/i18n/client"
 
 export interface FilterPill {
   label: string
@@ -26,7 +27,7 @@ interface FilterSearchBarProps {
 export function FilterSearchBar({
   searchQuery,
   onSearchChange,
-  searchPlaceholder = "Rechercher…",
+  searchPlaceholder,
   pills = [],
   activePill,
   onPillChange,
@@ -36,6 +37,7 @@ export function FilterSearchBar({
   actions,
   className = "",
 }: FilterSearchBarProps) {
+  const { t } = useI18n()
   return (
     <div className={`flex flex-col gap-3 ${className}`}>
       {/* Top Search + Actions Row */}
@@ -47,14 +49,15 @@ export function FilterSearchBar({
             type="text"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder={searchPlaceholder}
+            placeholder={searchPlaceholder ?? t("Rechercher…", "Search…")}
+            aria-label={t("Rechercher", "Search")}
             className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
           {searchQuery && (
             <button
               onClick={() => onSearchChange("")}
               className="text-muted-foreground hover:text-foreground p-0.5 rounded-full"
-              aria-label="Effacer la recherche"
+              aria-label={t("Effacer la recherche", "Clear search")}
             >
               <X className="h-4 w-4" strokeWidth={2} />
             </button>
@@ -73,7 +76,7 @@ export function FilterSearchBar({
               }`}
             >
               <SlidersHorizontal className="h-4 w-4" strokeWidth={1.75} />
-              <span>Filtrer</span>
+              <span>{t("Filtrer", "Filter")}</span>
             </button>
           )}
 

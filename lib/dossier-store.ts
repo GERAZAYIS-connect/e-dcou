@@ -1,6 +1,8 @@
 "use client"
 
 import { createResource, downloadText, mutate } from "./client/api"
+import { encodeCsv } from "./client/csv"
+import { creerI18n, type Locale } from "./i18n"
 import type { DossierChambre, DossierPiece, DossierRecord, PieceStatut } from "./types"
 
 export type { DossierRecord } from "./types"
@@ -57,15 +59,18 @@ export function useDossiersStore() {
 }
 
 // Export dossiers to CSV download
-export function exportDossiersToCsv(dossiers: DossierRecord[]) {
-  const headers = ["N° Dossier", "Nom complet", "Matricule", "Cité", "Type Chambre", "Date Dépôt", "Statut", "Chambre Attribuée"]
+export function exportDossiersToCsv(dossiers: DossierRecord[], locale: Locale = "fr") {
+  const { t } = creerI18n(locale)
+  const headers = [
+    t("N° Dossier", "Application Number"), t("Nom complet", "Full Name"), t("Matricule", "Student ID"),
+    t("Cité", "Residence"), t("Type Chambre", "Room Type"), t("Date Dépôt", "Submission Date"),
+    t("Statut", "Status"), t("Chambre Attribuée", "Assigned Room"),
+  ]
   const rows = dossiers.map((d) =>
-    [d.numero, `${d.nom} ${d.prenom ?? ""}`.trim(), d.matricule, d.cite, d.typeChambre, d.date, d.statut, d.chambre?.numero ?? "Aucune"]
-      .map((v) => `"${v.replace(/"/g, '""')}"`)
-      .join(";"),
+    [d.numero, `${d.nom} ${d.prenom ?? ""}`.trim(), d.matricule, d.cite, d.typeChambre, d.date, d.statut, d.chambre?.numero ?? "Aucune"],
   )
   downloadText(
     `registre_dossiers_dcou_${new Date().toISOString().slice(0, 10)}.csv`,
-    "﻿" + [headers.join(";"), ...rows].join("\r\n"),
+    "\ufeff" + encodeCsv([headers, ...rows], { separator: ";" }),
   )
 }

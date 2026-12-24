@@ -1,6 +1,8 @@
 "use client"
 
 import { useEffect, useSyncExternalStore } from "react"
+import { lireLangue, type Locale } from "../i18n"
+import { translateApiError, unexpectedErrorMessage } from "../i18n/api-errors"
 
 export class ApiError extends Error {
   constructor(
@@ -30,14 +32,17 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
   return data as T
 }
 
-/** Message lisible à afficher à l'utilisateur à partir d'une erreur quelconque. */
-export function errorMessage(e: unknown): string {
-  return e instanceof Error ? e.message : "Une erreur inattendue est survenue."
+/** Texte d'affichage uniquement ; pour la logique, lire l'erreur originale. */
+export function errorMessage(e: unknown, locale?: Locale): string {
+  if (e instanceof Error && !(e instanceof ApiError)) return e.message
+  const langue = locale ?? lireLangue(typeof document === "undefined" ? undefined : document.documentElement.lang.toLowerCase().split("-")[0])
+  return translateApiError(e instanceof ApiError ? e.message : unexpectedErrorMessage, langue)
 }
 
-export async function uploadFile(file: File): Promise<{ id: string; nom: string }> {
+export async function uploadFile(file: File, options?: { usage: "photo-identite" }): Promise<{ id: string; nom: string; avertissement?: string }> {
   const fd = new FormData()
   fd.append("file", file)
+  if (options) fd.append("usage", options.usage)
   return api("/files", { body: fd })
 }
 

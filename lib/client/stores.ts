@@ -1,5 +1,6 @@
 "use client"
 
+import { useEffect } from "react"
 import { api, createResource, invalidateAll, mutate } from "./api"
 import type {
   ActivitesData,
@@ -24,9 +25,22 @@ import type {
 // ── Session ─────────────────────────────────────────────────
 
 const session = createResource<{ user: SessionUser | null }>("/auth/me", { user: null })
+interface Reauthentification {
+  motDePasseActuel: string
+  codeActuel?: string
+}
+type ModificationsProfil = { nom?: string; prenom?: string; telephone?: string } &
+  ({ motDePasse?: never } | ({ motDePasse: string } & Reauthentification))
 
 export function useSession() {
   const { data, loaded } = session.use()
+  const enrolementMfaRequis = data.user?.enrolementMfaRequis
+  useEffect(() => {
+    if (!enrolementMfaRequis) return
+    const chemin = window.location.pathname
+    if ((chemin === "/dcou" || chemin.startsWith("/dcou/")) && chemin.replace(/\/$/, "") !== "/dcou/parametres")
+      window.location.replace("/dcou/parametres")
+  }, [enrolementMfaRequis])
   return {
     user: data.user,
     loaded,
@@ -34,7 +48,7 @@ export function useSession() {
       await api("/auth/logout", { method: "POST" })
       window.location.href = "/connexion"
     },
-    updateProfil: (p: { nom?: string; prenom?: string; telephone?: string; motDePasse?: string }) =>
+    updateProfil: (p: ModificationsProfil) =>
       mutate<{ user: SessionUser }>("/auth/me", "PATCH", p),
   }
 }
@@ -45,20 +59,16 @@ export async function login(identifiant: string, motDePasse: string, code?: stri
   return out.user
 }
 
-export async function configurer2fa() {
-  return api<{ secret: string; otpauthUrl: string }>("/auth/2fa/setup", { method: "POST" })
+export function configurer2fa(identite: Reauthentification) {
+  return api<{ secret: string; otpauthUrl: string }>("/auth/2fa/setup", { body: identite })
 }
 
-export async function activer2fa(code: string) {
-  const out = await api<{ ok: boolean }>("/auth/2fa/activer", { method: "POST", body: { code } })
-  await invalidateAll()
-  return out
+export function activer2fa(code: string) {
+  return mutate<{ ok: boolean; user: SessionUser }>("/auth/2fa/activer", "POST", { code })
 }
 
-export async function desactiver2fa(code: string) {
-  const out = await api<{ ok: boolean }>("/auth/2fa/desactiver", { method: "POST", body: { code } })
-  await invalidateAll()
-  return out
+export function desactiver2fa(identite: Reauthentification & { codeActuel: string }) {
+  return mutate<{ ok: boolean; user: SessionUser }>("/auth/2fa/desactiver", "POST", identite)
 }
 
 export async function register(data: {
@@ -67,6 +77,7 @@ export async function register(data: {
   matricule: string
   email: string
   telephone: string
+  dateNaissance: string
   motDePasse: string
 }) {
   const out = await api<{ user: SessionUser }>("/auth/register", { body: data })

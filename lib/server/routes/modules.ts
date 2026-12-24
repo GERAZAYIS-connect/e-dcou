@@ -2,27 +2,29 @@
 
 import crypto from "node:crypto"
 import {
-  audit, exiger, fail, fmtDate, fmtHeure, hashPassword, initiales, int, oneOf, optStr, perimetre, route, str, type Ctx,
+  audit, exiger, fail, fmtDate, fmtHeure, formulaire, hashPassword, initiales, int, oneOf, optStr, perimetre, route, str, type Ctx,
 } from "../http"
 import {
   addEvent, changerStatut, getDossierRow, getParametres, getSetting, listBatiments, listChambres, notifier, payeDe,
   photoDe, photoSql, setSetting, syncConcierge, toTransaction, TXN_SELECT,
 } from "../domain"
-import { enregistrerFichier } from "./core"
-import { enregistrerDocument } from "../signature"
-import { sendMessage } from "../providers"
+import { enregistrerFichier, TAILLE_FORMULAIRE_FICHIER } from "./core"
+import { enregistrerDocument, signatureValide, type DocumentSigne } from "../signature"
+import { journaliserAcces } from "../acces"
+import { sendMessage, simulationPaiementAutorisee } from "../providers"
 import { anneeCampagne } from "../seed"
 import { calculateDynamicScore } from "../../scoring"
 import {
   ACCES, ARCHIVE_CATEGORIES, categoriesArchives, ELEMENTS_ETAT_DES_LIEUX, INSTRUCTION, STAFF_ROLES,
   type ActiviteItem, type ArchiveItem, type CommissionCritereItem, type CommissionState, type DashboardData,
   type EquipeMembre, type EtatDesLieuxItem, type EtatElement, type EtatsDesLieuxData,
-  type InfraData, type NotificationsData, type Parametres, type RenouvellementItem,
+  type InfraData, type NotificationsData, type Parametres, type PvDonnees, type RenouvellementItem,
   type RenouvellementsData,
 } from "../../types"
 
 const DELIBERATION = ACCES.commission
 const QUORUM = 3
+const EDL_ROLES = [...ACCES.etatsLieux, "ETUDIANT" as const]
 
 /** Les activités et les signalements sont réservés aux étudiants qui ont une chambre, comme le paiement. */
 const estResident = (c: Ctx) => !!c.db.get("SELECT 1 FROM dossiers WHERE user_id = ? AND chambre IS NOT NULL", c.user.id)
@@ -42,26 +44,35 @@ function criteres(c: Ctx): CommissionCritereItem[] {
     .map((x) => ({ id: String(x.id), cle: x.cle, critere: x.critere, poids: x.poids, actif: !!x.actif, description: x.description ?? undefined }))
 }
 
+const COMMISSION_MEMBRES = `SELECT cm.*, CASE WHEN u.actif = 1 AND u.role IN ('ADMIN', 'COMMISSION') THEN 1 ELSE 0 END AS habilite
+  FROM commission_membres cm LEFT JOIN users u ON u.id = cm.user_id`
+
+function donneesSession(c: Ctx, sessionId: string) {
+  const membres = c.db.all(`${COMMISSION_MEMBRES} ORDER BY cm.id`)
+  const presents = membres.filter((m) => m.presence === "Présent" && m.habilite).length
+  const votes = c.db.all("SELECT * FROM votes WHERE session = ? ORDER BY id", sessionId)
+  const dossiersVotes = new Set(votes.map((v) => v.dossier))
+  return { membres, presents, votes, dossiersVotes }
+}
+
 function commissionState(c: Ctx): CommissionState {
   const d = c.db
   const activeSessionId = getSetting<string>(d, "activeSession")
-  const membres = d.all("SELECT * FROM commission_membres ORDER BY id")
-  const presents = membres.filter((m) => m.presence === "Présent" && m.user_id != null).length
-  const votes = d.all("SELECT * FROM votes ORDER BY created_at")
+  const { membres, presents, votes, dossiersVotes } = donneesSession(c, activeSessionId)
   const dossiers = d.all("SELECT * FROM dossiers WHERE commission_statut IS NOT NULL ORDER BY score DESC, numero")
-  const compte = (s: string) => dossiers.filter((x) => x.commission_statut === s && x.statut !== "Attribué").length
+  const compte = (s: string) => dossiers.filter((x) => dossiersVotes.has(x.numero) && x.commission_statut === s).length
 
   return {
     activeSessionId,
     sessions: d.all("SELECT * FROM commission_sessions ORDER BY id").map((s) => {
       // La session active reflète l'état réel ; les autres affichent leur bilan figé à la clôture.
-      const live = s.id === activeSessionId && s.statut !== "Clôturée"
+      const live = s.id === activeSessionId && s.statut === "En cours"
       const retenus = live ? compte("Retenu") : s.retenus
       const refuses = live ? compte("Refusé") : s.refuses
       const p = live ? presents : s.presents
       return {
         id: s.id, titre: s.titre, date: fmtDate(s.date), heure: s.heure, statut: s.statut,
-        dossiersPrevus: live ? dossiers.filter((x) => x.statut !== "Attribué").length : s.dossiers_prevus,
+        dossiersPrevus: live ? dossiers.filter((x) => x.statut === "En examen" || dossiersVotes.has(x.numero)).length : s.dossiers_prevus,
         dossiersTraites: live ? retenus + refuses : s.dossiers_traites,
         retenus, refuses, membresPresents: p, membresTotaux: membres.length, quorum: p >= QUORUM,
       }
@@ -95,52 +106,88 @@ function commissionState(c: Ctx): CommissionState {
     })),
     criteres: criteres(c),
     auditLogs: d
-      .all("SELECT * FROM audit_log WHERE session IS NOT NULL ORDER BY created_at DESC, id DESC LIMIT 100")
+      .all("SELECT * FROM audit_log WHERE session = ? ORDER BY created_at DESC, id DESC LIMIT 100", activeSessionId)
       .map((a) => ({ id: String(a.id), date: fmtDate(a.created_at), heure: fmtHeure(a.created_at), acteur: a.acteur, action: a.action, detail: a.detail, session: a.session })),
   }
 }
 
 route("GET", "/commission", DELIBERATION, commissionState)
 
-/** Procès-verbal signé : le contenu exact affiché est celui qui est couvert par la signature. */
-route("GET", "/commission/pv", DELIBERATION, (c) => {
-  const d = c.db
-  const sessionId = getSetting<string>(d, "activeSession")
-  const session = d.get("SELECT * FROM commission_sessions WHERE id = ?", sessionId)
-  if (!session) fail(404, "Aucune session de commission active.")
-  const membres = d
-    .all("SELECT nom, role, presence FROM commission_membres ORDER BY id")
-    .map((m) => ({ nom: m.nom, role: m.role, presence: m.presence }))
-  const votes = d.all("SELECT dossier, membre, membre_role, decision, note, commentaire FROM votes ORDER BY dossier, id")
-  const dossiers = d
-    .all("SELECT numero, nom, prenom, matricule, faculte, score, commission_statut, chambre FROM dossiers WHERE commission_statut IS NOT NULL ORDER BY score DESC, numero")
+const clePvPrive = (sessionId: string) => `commission-pv-prive:${sessionId}`
+const empreintePv = (payload: string) => crypto.createHash("sha256").update(payload).digest("hex")
+
+/** Le procès-verbal nominatif est figé au moment de la clôture, dans la même transaction. */
+function figerPV(c: Ctx, session: Record<string, any>) {
+  const { membres, presents, votes } = donneesSession(c, session.id)
+  const dossiers = c.db.all(
+    `SELECT d.numero, d.nom, d.prenom, d.matricule, d.faculte, d.score, d.commission_statut, d.chambre
+     FROM dossiers d WHERE EXISTS (SELECT 1 FROM votes v WHERE v.session = ? AND v.dossier = d.numero)
+     ORDER BY d.score DESC, d.numero`,
+    session.id,
+  )
     .map((x) => ({
       numero: x.numero,
       nom: `${x.prenom} ${x.nom}`.trim(),
       matricule: x.matricule,
       faculte: x.faculte ?? "—",
       score: x.score,
-      statut: x.commission_statut,
+      statut: x.commission_statut ?? "Sans décision",
       chambre: x.chambre ?? null,
       votes: votes
         .filter((v) => v.dossier === x.numero)
         .map((v) => ({ membre: v.membre, role: v.membre_role, decision: v.decision, note: v.note, commentaire: v.commentaire ?? "" })),
     }))
-  const presents = membres.filter((m) => m.presence === "Présent").length
-  const donnees = {
-    type: "PV" as const,
+  const donnees: PvDonnees = {
+    type: "PV",
     session: {
-      id: session.id, titre: session.titre, date: session.date, heure: session.heure, statut: session.statut,
+      id: session.id, titre: session.titre, date: session.date, heure: session.heure, statut: "Clôturée",
       quorum: presents >= QUORUM, membresPresents: presents, membresTotaux: membres.length,
     },
-    membres,
+    membres: membres.map((m) => ({ nom: m.nom, role: m.role, presence: m.presence })),
     dossiers,
   }
   const payload = JSON.stringify(donnees)
-  const empreinte = crypto.createHash("sha256").update(payload).digest("hex").slice(0, 10).toUpperCase()
-  const code = `PV-${session.id}-${empreinte}`
-  const doc = enregistrerDocument(d, { code, type: "PV", reference: session.id, payload })
-  return { ...doc, donnees, verificationUrl: `${c.url.origin}/verification?code=${encodeURIComponent(code)}` }
+  const code = `PV2-${crypto.randomBytes(16).toString("hex").toUpperCase()}`
+  setSetting(c.db, clePvPrive(session.id), donnees)
+  // Le registre vérifiable publiquement ne contient pas les noms ni les votes.
+  enregistrerDocument(c.db, {
+    code, type: "PV", reference: session.id,
+    payload: JSON.stringify({ type: "PV", session: donnees.session, membres: [], dossiers: [], empreinte: empreintePv(payload) }),
+  })
+}
+
+route("GET", "/commission/pv", DELIBERATION, (c) => {
+  const d = c.db
+  const demande = c.url.searchParams.get("session")
+  const sessionId = demande === null ? getSetting<string>(d, "activeSession") : str(demande, "Session", 60)
+  const session = d.get("SELECT statut FROM commission_sessions WHERE id = ?", sessionId)
+  if (!session) fail(404, "Session de commission introuvable.")
+  if (session.statut !== "Clôturée") fail(409, "Le procès-verbal n'est disponible qu'après la clôture de la session.")
+  const doc = d.get<DocumentSigne>(
+    "SELECT * FROM documents_signes WHERE type = 'PV' AND reference = ? AND substr(code, 1, 4) = 'PV2-'",
+    sessionId,
+  )
+  const prive = d.get<{ value: string }>("SELECT value FROM settings WHERE key = ?", clePvPrive(sessionId))
+  let signe = doc
+  let payload = prive?.value
+  if (!doc) {
+    // Les PV signés avant la séparation public/privé restent accessibles ici aux seuls rôles habilités.
+    signe = d.get<DocumentSigne>(
+      "SELECT * FROM documents_signes WHERE type = 'PV' AND reference = ? ORDER BY created_at DESC LIMIT 1", sessionId,
+    )
+    payload = signe?.payload
+  }
+  if (!signe || !payload || !signatureValide(d, signe.payload, signe.signature)
+    || (doc && JSON.parse(doc.payload).empreinte !== empreintePv(payload)))
+    fail(409, "Aucun procès-verbal figé et valide n'est disponible pour cette session.")
+  const donnees = JSON.parse(payload) as PvDonnees
+  if (donnees.type !== "PV" || donnees.session?.id !== sessionId || donnees.session.statut !== "Clôturée")
+    fail(409, "Le procès-verbal ne correspond pas à une session clôturée.")
+  journaliserAcces(c, "lecture", "procès-verbal de commission", sessionId)
+  return {
+    code: signe.code, signature: signe.signature, created_at: signe.created_at, donnees,
+    verificationUrl: `${c.url.origin}/verification?code=${encodeURIComponent(signe.code)}`,
+  }
 })
 
 route("POST", "/commission/votes", DELIBERATION, (c) => {
@@ -148,37 +195,40 @@ route("POST", "/commission/votes", DELIBERATION, (c) => {
   const numero = str(c.body.dossier, "Dossier")
   const decision = oneOf(c.body.decision, ["Retenu", "Refusé"] as const, "Décision")
   const note = int(c.body.note, "Note", 1, 5)
-  const sessionId = getSetting<string>(d, "activeSession")
-  const session = d.get("SELECT * FROM commission_sessions WHERE id = ?", sessionId)
-  if (session?.statut !== "En cours") fail(409, "La session active n'est pas en cours : les votes sont fermés.")
-
-  // Le votant est toujours le membre rattaché au compte connecté : aucun nom ne peut être usurpé.
-  const membre = d.get("SELECT * FROM commission_membres WHERE user_id = ?", c.user.id)
-  if (!membre) fail(403, "Votre compte n'est rattaché à aucun membre de la commission.")
-  if (c.body.membreNom !== undefined && c.body.membreNom !== membre.nom)
-    fail(403, "Vous ne pouvez voter qu'en votre nom.")
-  if (membre.presence !== "Présent") fail(409, `${membre.nom} n'a pas émargé : son vote ne peut pas être enregistré.`)
-  const presents = d.get<{ n: number }>("SELECT COUNT(*) AS n FROM commission_membres WHERE presence = 'Présent' AND user_id IS NOT NULL")!.n
-  if (presents < QUORUM) fail(409, `Quorum non atteint (${presents}/${QUORUM} membres présents).`)
-
-  const dossier = getDossierRow(d, numero)
-  if (dossier.statut !== "En examen") fail(409, `Le dossier est « ${dossier.statut} » : seul un dossier en examen peut être délibéré.`)
 
   d.tx(() => {
+    const sessionId = getSetting<string>(d, "activeSession")
+    const session = d.get("SELECT * FROM commission_sessions WHERE id = ?", sessionId)
+    if (session?.statut !== "En cours") fail(409, "La session active n'est pas en cours : les votes sont fermés.")
+
+    const { membres, presents } = donneesSession(c, sessionId)
+    const membre = membres.find((m) => m.user_id === c.user.id && m.habilite)
+    if (!membre) fail(403, "Votre compte n'est rattaché à aucun membre de la commission.")
+    if (c.body.membreNom !== undefined && c.body.membreNom !== membre.nom)
+      fail(403, "Vous ne pouvez voter qu'en votre nom.")
+    if (membre.presence !== "Présent") fail(409, `${membre.nom} n'a pas émargé : son vote ne peut pas être enregistré.`)
+    if (presents < QUORUM) fail(409, `Quorum non atteint (${presents}/${QUORUM} membres présents).`)
+
+    const dossier = getDossierRow(d, numero)
+    if (dossier.statut !== "En examen" || !dossier.commission_statut)
+      fail(409, "Seul un dossier transmis et en examen peut être délibéré.")
     d.run(
       `INSERT INTO votes (dossier, session, membre, membre_role, decision, note, commentaire) VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(dossier, membre) DO UPDATE SET decision = excluded.decision, note = excluded.note,
          commentaire = excluded.commentaire, session = excluded.session, created_at = datetime('now')`,
       numero, sessionId, membre.nom, membre.role, decision, note, optStr(c.body.commentaire, 500),
     )
-    audit(c, "Vote électronique", `Dossier ${numero} (${dossier.prenom} ${dossier.nom}) — ${membre.nom} : ${decision}, note ${note}/5`, sessionId)
+    audit(c, "Vote électronique", `Dossier ${numero} · ${decision}, note ${note}/5`, sessionId)
 
     // Décision collégiale : majorité absolue des membres présents et rattachés à un compte.
     const voix = (decision: "Retenu" | "Refusé") =>
       d.get<{ n: number }>(
-        `SELECT COUNT(*) AS n FROM votes v JOIN commission_membres cm ON cm.nom = v.membre
-         WHERE v.dossier = ? AND v.decision = ? AND cm.presence = 'Présent' AND cm.user_id IS NOT NULL`,
-        numero, decision,
+        `SELECT COUNT(*) AS n FROM votes v
+         WHERE v.dossier = ? AND v.session = ? AND v.decision = ? AND EXISTS (
+           SELECT 1 FROM commission_membres cm JOIN users u ON u.id = cm.user_id
+           WHERE cm.nom = v.membre AND cm.presence = 'Présent' AND u.actif = 1 AND u.role IN ('ADMIN', 'COMMISSION')
+         )`,
+        numero, sessionId, decision,
       )!.n
     const pour = voix("Retenu")
     const contre = voix("Refusé")
@@ -195,18 +245,26 @@ route("POST", "/commission/votes", DELIBERATION, (c) => {
 })
 
 route("PATCH", "/commission/membres/:id", DELIBERATION, (c) => {
+  const id = int(c.params.id, "Membre", 1, Number.MAX_SAFE_INTEGER)
   const presence = oneOf(c.body.presence, ["Présent", "Absent", "En retard"] as const, "Présence")
-  const m = c.db.get("SELECT * FROM commission_membres WHERE id = ?", Number(c.params.id))
-  if (!m) fail(404, "Membre introuvable.")
-  c.db.run(
-    "UPDATE commission_membres SET presence = ?, signature = ? WHERE id = ?",
-    presence, presence === "Présent" ? `SIG-${m.initiales}-${crypto.randomBytes(3).toString("hex").toUpperCase()}` : null, m.id,
-  )
-  audit(c, "Émargement", `${m.nom} : ${presence}`, getSetting<string>(c.db, "activeSession"))
+  c.db.tx(() => {
+    const m = c.db.get(`${COMMISSION_MEMBRES} WHERE cm.id = ?`, id)
+    if (!m) fail(404, "Membre introuvable.")
+    const moi = m.user_id === c.user.id
+    if (!moi && c.user.role !== "ADMIN") fail(403, "Vous ne pouvez modifier que votre propre présence.")
+    const sessionId = getSetting<string>(c.db, "activeSession")
+    if (c.db.get("SELECT statut FROM commission_sessions WHERE id = ?", sessionId)?.statut !== "En cours")
+      fail(409, "L'émargement est réservé à la session active en cours.")
+    const signature = presence !== "Présent" ? null : m.signature ??
+      (moi ? `SIG-${m.initiales}-${crypto.randomBytes(3).toString("hex").toUpperCase()}` : null)
+    if (m.presence === presence && m.signature === signature) return
+    c.db.run("UPDATE commission_membres SET presence = ?, signature = ? WHERE id = ?", presence, signature, id)
+    audit(c, moi ? "Émargement personnel" : "Présence consignée par l'administration", `${m.nom} : ${presence}`, sessionId)
+  })
   return commissionState(c)
 })
 
-route("PUT", "/commission/criteres", DELIBERATION, (c) => {
+route("PUT", "/commission/criteres", ["ADMIN"], (c) => {
   const liste: unknown[] = Array.isArray(c.body.criteres) ? c.body.criteres : fail(400, "Liste de critères attendue.")
   c.db.tx(() => {
     for (const x of liste as Record<string, unknown>[])
@@ -223,35 +281,59 @@ route("PUT", "/commission/criteres", DELIBERATION, (c) => {
   return commissionState(c)
 })
 
-route("PATCH", "/commission/sessions/:id", DELIBERATION, (c) => {
-  const s = c.db.get("SELECT * FROM commission_sessions WHERE id = ?", c.params.id)
-  if (!s) fail(404, "Session introuvable.")
-  if (c.body.active) {
-    setSetting(c.db, "activeSession", s.id)
-    audit(c, "Session active changée", s.titre, s.id)
-  }
-  if (c.body.statut !== undefined) {
-    const statut = oneOf(c.body.statut, ["Programmée", "En cours", "Clôturée", "Annulée"] as const, "Statut")
+route("PATCH", "/commission/sessions/:id", ["ADMIN"], (c) => {
+  const statut = c.body.statut === undefined ? undefined
+    : oneOf(c.body.statut, ["Programmée", "En cours", "Clôturée", "Annulée"] as const, "Statut")
+  c.db.tx(() => {
+    const s = c.db.get("SELECT * FROM commission_sessions WHERE id = ?", c.params.id)
+    if (!s) fail(404, "Session introuvable.")
+    const active = getSetting<string>(c.db, "activeSession")
+    if (c.body.active === true && active !== s.id) {
+      if (c.db.get("SELECT statut FROM commission_sessions WHERE id = ?", active)?.statut === "En cours")
+        fail(409, "Clôturez ou annulez la session en cours avant de changer de session active.")
+      setSetting(c.db, "activeSession", s.id)
+      audit(c, "Session active changée", s.titre, s.id)
+    }
+    if (!statut || statut === s.statut) return
+    const autorise = s.statut === "Programmée" ? statut === "En cours" || statut === "Annulée"
+      : s.statut === "En cours" && (statut === "Clôturée" || statut === "Annulée")
+    if (!autorise) fail(409, "Ce changement de statut de session n'est pas autorisé.")
+    if ((statut === "En cours" || statut === "Clôturée") && active !== s.id && c.body.active !== true)
+      fail(409, "Seule la session active peut être ouverte ou clôturée.")
+    if (statut === "En cours") {
+      c.db.run("UPDATE commission_membres SET presence = 'Absent', signature = NULL")
+    }
     if (statut === "Clôturée") {
-      // Le bilan est figé à la clôture.
-      const live = commissionState(c).sessions.find((x) => x.id === s.id)!
+      const { presents } = donneesSession(c, s.id)
+      const bilan = c.db.get(
+        `WITH votes_session AS (SELECT DISTINCT dossier FROM votes WHERE session = ?)
+         SELECT COUNT(*) AS prevus,
+           COUNT(CASE WHEN v.dossier IS NOT NULL AND d.commission_statut = 'Retenu' THEN 1 END) AS retenus,
+           COUNT(CASE WHEN v.dossier IS NOT NULL AND d.commission_statut = 'Refusé' THEN 1 END) AS refuses
+         FROM dossiers d LEFT JOIN votes_session v ON v.dossier = d.numero
+         WHERE d.statut = 'En examen' OR v.dossier IS NOT NULL`,
+        s.id,
+      )!
       c.db.run(
         "UPDATE commission_sessions SET statut = ?, dossiers_prevus = ?, dossiers_traites = ?, retenus = ?, refuses = ?, presents = ? WHERE id = ?",
-        statut, live.dossiersPrevus, live.dossiersTraites, live.retenus, live.refuses, live.membresPresents, s.id,
+        statut, bilan.prevus, bilan.retenus + bilan.refuses, bilan.retenus, bilan.refuses, presents, s.id,
       )
+      figerPV(c, s)
     } else c.db.run("UPDATE commission_sessions SET statut = ? WHERE id = ?", statut, s.id)
     audit(c, `Session ${statut.toLowerCase()}`, s.titre, s.id)
-  }
+  })
   return commissionState(c)
 })
 
 // ── États des lieux ─────────────────────────────────────────
 
 const EDL_SELECT = `SELECT e.*, d.nom, d.prenom, d.matricule, d.user_id, ch.batiment, b.cite,
-    u.nom AS agent_nom, u.prenom AS agent_prenom
+    u.nom AS agent_nom, u.prenom AS agent_prenom, json_extract(contestation.value, '$.motif') AS contestation,
+    json_extract(contestation.value, '$.date') AS contestation_date
   FROM etats_des_lieux e JOIN dossiers d ON d.numero = e.dossier
   LEFT JOIN chambres ch ON ch.numero = e.chambre LEFT JOIN batiments b ON b.code = ch.batiment
-  LEFT JOIN users u ON u.id = e.effectue_par`
+  LEFT JOIN users u ON u.id = e.effectue_par
+  LEFT JOIN settings contestation ON contestation.key = 'edl-contestation:' || e.id`
 
 function toEtatDesLieux(r: Record<string, any>): EtatDesLieuxItem {
   let elements: EtatElement[] = []
@@ -261,7 +343,8 @@ function toEtatDesLieux(r: Record<string, any>): EtatDesLieuxItem {
   return {
     id: String(r.id), dossier: r.dossier, etudiant: `${r.prenom} ${r.nom}`.trim(), matricule: r.matricule,
     chambre: r.chambre, batiment: r.batiment ?? "", cite: r.cite ?? "", type: r.type, statut: r.statut,
-    elements, observations: r.observations, compteurEau: r.compteur_eau ?? undefined,
+    elements, observations: r.contestation ? `${r.observations}\n\n[Contestation du ${r.contestation_date}] ${r.contestation}`.trim() : r.observations,
+    compteurEau: r.compteur_eau ?? undefined,
     compteurElectricite: r.compteur_electricite ?? undefined, cautionRetention: r.caution_retention,
     effectuePar: [r.agent_prenom, r.agent_nom].filter(Boolean).join(" ") || undefined,
     signeEtudiantLe: r.signe_etudiant_le ?? undefined, signeAgentLe: r.signe_agent_le ?? undefined,
@@ -270,7 +353,7 @@ function toEtatDesLieux(r: Record<string, any>): EtatDesLieuxItem {
 }
 
 function etatsDesLieux(c: Ctx): EtatsDesLieuxData {
-  const code = perimetre(c)
+  const code = c.user.role === "CONCIERGE" ? perimetre(c) || fail(403, "Aucun bâtiment ne vous est affecté.") : null
   const items =
     c.user.role === "ETUDIANT"
       ? c.db.all(`${EDL_SELECT} WHERE d.user_id = ? ORDER BY e.created_at DESC, e.id DESC`, c.user.id)
@@ -292,9 +375,9 @@ function etatsDesLieux(c: Ctx): EtatsDesLieuxData {
   return { items: items.map(toEtatDesLieux), candidats }
 }
 
-route("GET", "/etats-des-lieux", "auth", etatsDesLieux)
+route("GET", "/etats-des-lieux", EDL_ROLES, etatsDesLieux)
 
-route("POST", "/etats-des-lieux", ["ADMIN", "GESTIONNAIRE", "CONCIERGE"], (c) => {
+route("POST", "/etats-des-lieux", ACCES.etatsLieux, (c) => c.db.tx(() => {
   const dossier = str(c.body.dossier, "Dossier", 40)
   const type = oneOf(c.body.type, ["Entrée", "Sortie"] as const, "Type")
   const lignes = c.body.elements
@@ -315,8 +398,11 @@ route("POST", "/etats-des-lieux", ["ADMIN", "GESTIONNAIRE", "CONCIERGE"], (c) =>
   if (type === "Sortie" && !c.db.get("SELECT 1 FROM etats_des_lieux WHERE dossier = ? AND type = 'Entrée'", dossier))
     fail(409, "L'état des lieux d'entrée doit exister avant celui de sortie.")
   const exist = c.db.get("SELECT * FROM etats_des_lieux WHERE dossier = ? AND type = ?", dossier, type)
+  if (exist && c.user.role === "CONCIERGE" && !c.db.get("SELECT 1 FROM chambres WHERE numero = ? AND batiment = ?", exist.chambre, perimetre(c)))
+    fail(403, "Cet état des lieux ne concerne pas votre bâtiment.")
   if (exist && (exist.signe_etudiant_le || exist.signe_agent_le))
     fail(409, "Cet état des lieux est déjà signé : enregistrez une contestation au lieu de le modifier.")
+  if (exist?.statut === "Contesté") fail(409, "Cet état des lieux nécessite un traitement de la contestation.")
 
   const observations = optStr(c.body.observations, 2000) ?? ""
   const eau = optStr(c.body.compteurEau, 40)
@@ -338,9 +424,9 @@ route("POST", "/etats-des-lieux", ["ADMIN", "GESTIONNAIRE", "CONCIERGE"], (c) =>
   }
   audit(c, `État des lieux ${type.toLowerCase()} enregistré`, `Dossier ${dossier} · chambre ${d.chambre}`)
   return toEtatDesLieux(c.db.get(`${EDL_SELECT} WHERE e.id = ?`, id)!)
-})
+}))
 
-route("PATCH", "/etats-des-lieux/:id", "auth", (c) => {
+route("PATCH", "/etats-des-lieux/:id", EDL_ROLES, (c) => c.db.tx(() => {
   const id = int(c.params.id, "État des lieux", 1, Number.MAX_SAFE_INTEGER)
   const row = c.db.get(
     "SELECT e.*, d.user_id, ch.batiment FROM etats_des_lieux e JOIN dossiers d ON d.numero = e.dossier LEFT JOIN chambres ch ON ch.numero = e.chambre WHERE e.id = ?",
@@ -348,33 +434,31 @@ route("PATCH", "/etats-des-lieux/:id", "auth", (c) => {
   )
   if (!row) fail(404, "État des lieux introuvable.")
   const action = oneOf(c.body.action, ["signer", "contester"] as const, "Action")
+  const etudiant = c.user.role === "ETUDIANT"
+  if (etudiant && row.user_id !== c.user.id) fail(403, "Cet état des lieux ne vous appartient pas.")
+  if (c.user.role === "CONCIERGE" && row.batiment !== perimetre(c)) fail(403, "Cette chambre n'est pas dans votre bâtiment.")
+  if (action === "contester" && !etudiant) fail(403, "Seul l'étudiant concerné peut contester.")
+  if (row.statut === "Brouillon") fail(409, "L'état des lieux doit d'abord être complété.")
 
   if (action === "contester") {
-    if (c.user.role !== "ETUDIANT" || row.user_id !== c.user.id) fail(403, "Seul l'étudiant concerné peut contester.")
+    if (row.signe_etudiant_le || row.statut === "Contesté") fail(409, "Cet état des lieux a déjà été signé par l'étudiant ou contesté.")
     const motif = str(c.body.motif, "Motif", 1000)
-    c.db.run(
-      "UPDATE etats_des_lieux SET statut = 'Contesté', observations = observations || ?, signe_etudiant_le = NULL, updated_at = datetime('now') WHERE id = ?",
-      `\n\n[Contestation du ${new Date().toISOString().slice(0, 10)}] ${motif}`, id,
-    )
+    setSetting(c.db, `edl-contestation:${id}`, { date: new Date().toISOString().slice(0, 10), motif })
+    c.db.run("UPDATE etats_des_lieux SET statut = 'Contesté', updated_at = datetime('now') WHERE id = ?", id)
     audit(c, "État des lieux contesté", `Dossier ${row.dossier} · ${row.type}`)
   } else {
-    if (c.user.role === "ETUDIANT") {
-      if (row.user_id !== c.user.id) fail(403, "Cet état des lieux ne vous appartient pas.")
-      c.db.run("UPDATE etats_des_lieux SET signe_etudiant_le = COALESCE(signe_etudiant_le, datetime('now')), updated_at = datetime('now') WHERE id = ?", id)
-    } else {
-      exiger(c, ["ADMIN", "GESTIONNAIRE", "CONCIERGE"])
-      if (c.user.role === "CONCIERGE" && row.batiment !== perimetre(c)) fail(403, "Cette chambre n'est pas dans votre bâtiment.")
-      c.db.run("UPDATE etats_des_lieux SET signe_agent_le = COALESCE(signe_agent_le, datetime('now')), updated_at = datetime('now') WHERE id = ?", id)
-    }
-    const apres = c.db.get("SELECT signe_etudiant_le, signe_agent_le FROM etats_des_lieux WHERE id = ?", id)!
+    if (row.statut === "Contesté") fail(409, "Un état des lieux contesté ne peut pas être signé.")
+    if (etudiant ? row.signe_etudiant_le : row.signe_agent_le) return toEtatDesLieux(c.db.get(`${EDL_SELECT} WHERE e.id = ?`, id)!)
+    const colonne = etudiant ? "signe_etudiant_le" : "signe_agent_le"
+    const statut = (etudiant ? row.signe_agent_le : row.signe_etudiant_le) ? "Signé" : "En attente de signature"
     c.db.run(
-      "UPDATE etats_des_lieux SET statut = ? WHERE id = ?",
-      apres.signe_etudiant_le && apres.signe_agent_le ? "Signé" : "En attente de signature", id,
+      `UPDATE etats_des_lieux SET ${colonne} = datetime('now'), statut = ?, updated_at = datetime('now') WHERE id = ?`,
+      statut, id,
     )
-    audit(c, "État des lieux signé", `Dossier ${row.dossier} · ${row.type}`)
+    audit(c, etudiant ? "État des lieux signé par l'étudiant" : "État des lieux contresigné par l'agent", `Dossier ${row.dossier} · ${row.type}`)
   }
   return toEtatDesLieux(c.db.get(`${EDL_SELECT} WHERE e.id = ?`, id)!)
-})
+}))
 
 // ── Renouvellements ─────────────────────────────────────────
 
@@ -703,7 +787,7 @@ route("GET", "/archives", ACCES.archives, (c) => {
 })
 
 route("POST", "/archives", ACCES.archives, async (c) => {
-  const form = await c.req.formData().catch(() => fail(400, "Envoi invalide."))
+  const form = await formulaire(c.req, TAILLE_FORMULAIRE_FICHIER)
   const nom = str(form.get("nom"), "Intitulé", 200)
   const categorie = oneOf(form.get("categorie"), ARCHIVE_CATEGORIES, "Catégorie")
   if (!categoriesArchives(c.user.role).includes(categorie)) fail(403, "Votre rôle ne permet pas de verser dans cette catégorie.")
@@ -733,8 +817,11 @@ route("PUT", "/parametres", ["ADMIN"], (c) => {
     dateDebut: date(p.campagne?.dateDebut, "Date d'ouverture"),
     dateFin: date(p.campagne?.dateFin, "Date de clôture"),
     echeancePaiement: date(p.campagne?.echeancePaiement, "Échéance de paiement"),
+    ageMin: int(p.campagne?.ageMin ?? getParametres(c.db).campagne.ageMin, "Âge minimum", 10, 80),
+    ageMax: int(p.campagne?.ageMax ?? getParametres(c.db).campagne.ageMax, "Âge maximum", 10, 80),
   }
   if (campagne.dateFin < campagne.dateDebut) fail(400, "La clôture doit être postérieure à l'ouverture.")
+  if (campagne.ageMax < campagne.ageMin) fail(400, "L'âge maximum doit être supérieur ou égal à l'âge minimum.")
   c.db.tx(() => {
     setSetting(c.db, "campagne", campagne)
     setSetting(c.db, "tarifs", { Commune: int(p.tarifs?.Commune, "Loyer chambre commune", 0, 1_000_000), Individuelle: int(p.tarifs?.Individuelle, "Loyer chambre individuelle", 0, 1_000_000) })
@@ -743,7 +830,7 @@ route("PUT", "/parametres", ["ADMIN"], (c) => {
       if (liste.length === 0) fail(400, "La liste des établissements ne peut pas être vide.")
       setSetting(c.db, "etablissements", liste)
     }
-    setSetting(c.db, "options", { paiementMomo: !!p.options?.paiementMomo, validationOcr: !!p.options?.validationOcr, notificationsSms: !!p.options?.notificationsSms, maquette3d: p.options?.maquette3d !== false })
+    setSetting(c.db, "options", { paiementMomo: simulationPaiementAutorisee() && !!p.options?.paiementMomo, validationOcr: !!p.options?.validationOcr, notificationsSms: !!p.options?.notificationsSms, maquette3d: p.options?.maquette3d !== false })
     audit(c, "Paramètres modifiés", `Campagne ${campagne.annee} — dépôt ${campagne.depotOuvert ? "ouvert" : "fermé"}`)
   })
   return getParametres(c.db)
@@ -814,11 +901,12 @@ route("PATCH", "/equipe/:id", ["ADMIN"], (c) => {
   })
 })
 
-route("GET", "/audit", ["ADMIN"], (c) =>
-  c.db
+route("GET", "/audit", ["ADMIN"], (c) => {
+  journaliserAcces(c, "lecture", "journal d'audit")
+  return c.db
     .all("SELECT * FROM audit_log ORDER BY created_at DESC, id DESC LIMIT 100")
-    .map((a) => ({ id: a.id, date: fmtDate(a.created_at), heure: fmtHeure(a.created_at), acteur: a.acteur, action: a.action, detail: a.detail })),
-)
+    .map((a) => ({ id: a.id, date: fmtDate(a.created_at), heure: fmtHeure(a.created_at), acteur: a.acteur, action: a.action, detail: a.detail }))
+})
 
 // Le tableau de bord est composé pour chaque rôle : il ne remonte que ce que ce rôle a à traiter.
 route("GET", "/dashboard", "staff", (c) => {

@@ -1,12 +1,12 @@
 "use client"
 
+import { useI18n } from "@/lib/i18n/client"
+
 import { useState } from "react"
 import { Download, Loader2 } from "lucide-react"
 import { ficheLogementPdf } from "@/lib/client/pdf"
-import { CAUTION, engagements, type DossierRecord } from "@/lib/types"
-
-const oui = (v: boolean | undefined) => (v ? "OUI" : "NON")
-const fr = (n: number) => n.toLocaleString("fr-FR").replace(/\s/g, ".")
+import { CAUTION, type DossierRecord } from "@/lib/types"
+import { engagementsLogement } from "./fiche-logement-text"
 
 function Tableau({ titre, colonnes }: { titre?: string; colonnes: [string, string | undefined][] }) {
   return (
@@ -42,6 +42,9 @@ function Tableau({ titre, colonnes }: { titre?: string; colonnes: [string, strin
  * Mise en page en millimètres : la feuille mesure exactement la zone imprimable d'un A4 (marges de 10 mm).
  */
 export function FicheLogement({ dossier: d, tarifs }: { dossier: DossierRecord; tarifs: { Commune: number; Individuelle: number } }) {
+  const { t, s, locale, intl } = useI18n()
+  const oui = (v?: boolean) => v ? t("OUI", "YES") : t("NON", "NO")
+  const montant = (n: number) => locale === "fr" ? n.toLocaleString("fr-FR").replace(/\s/g, ".") : n.toLocaleString(intl)
   const f = d.fiche
   const nomComplet = `${d.nom} ${d.prenom ?? ""}`.trim().toUpperCase()
   const lieu = d.lieuNaissance?.toUpperCase() ?? "—"
@@ -56,12 +59,12 @@ export function FicheLogement({ dossier: d, tarifs }: { dossier: DossierRecord; 
         disabled={enCours}
         onClick={async () => {
           setEnCours(true)
-          await ficheLogementPdf(d, tarifs).finally(() => setEnCours(false))
+          await ficheLogementPdf(d, tarifs, locale).finally(() => setEnCours(false))
         }}
         className="mb-4 flex items-center gap-2 rounded-[10px] bg-black px-5 py-2.5 text-sm font-medium text-white hover:bg-brand disabled:opacity-60 print:hidden"
       >
         {enCours ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" strokeWidth={1.75} />}
-        Télécharger la fiche en PDF (A4)
+        {t("Télécharger la fiche en PDF (A4)", "Download housing form (A4 PDF)")}
       </button>
 
       <div className="w-full overflow-x-auto print:overflow-visible">
@@ -69,23 +72,23 @@ export function FicheLogement({ dossier: d, tarifs }: { dossier: DossierRecord; 
           <header className="relative flex min-h-[42mm] flex-col items-center px-[36mm] text-center">
             {/* Comme sur l'imprimé officiel : blason centré en haut, intitulé dessous */}
             { }
-            <img src="/blason-uy1.png" alt="Blason de l'Université de Yaoundé I" className="h-[24mm] w-auto" />
+            <img src="/blason-uy1.png" alt={t("Blason de l'Université de Yaoundé I", "University of Yaoundé I coat of arms")} className="h-[24mm] w-auto" />
             <p className="mt-[3mm] text-[12.5px] font-bold leading-tight">
-              Demande de chambre à la Cité Universitaire de l&apos;UY1 sous le numéro d&apos;ordre : <span className="text-[15px]">{d.ordre}</span>
+              {t("Demande de chambre à la Cité Universitaire de l'UY1 sous le numéro d'ordre : ", "Application for a room in a UY1 university residence, sequence number: ")}<span className="text-[15px]">{d.ordre}</span>
             </p>
-            <p className="mt-[2mm] text-[8.5px] uppercase">Année académique {d.anneeAcademique?.replace("–", "/")}</p>
+            <p className="mt-[2mm] text-[8.5px] uppercase">{t("Année académique ", "Academic year ")}{d.anneeAcademique?.replace("–", "/")}</p>
 
             {/* Cadre de la photo d'identité 4×4 */}
             <div className="absolute right-0 top-0 flex h-[38mm] w-[32mm] items-center justify-center overflow-hidden border border-black text-center text-[8.5px] leading-tight text-neutral-500">
               {photo ? (
                  
-                <img src={`/api/files/${photo.fileId}`} alt={`Photo de ${nomComplet}`} className="h-full w-full object-cover" />
+                <img src={`/api/files/${photo.fileId}`} alt={t(`Photo de ${nomComplet}`, `Photo of ${nomComplet}`)} className="h-full w-full object-cover" />
               ) : (
                 <span>
                   Photo
                   <br />
                   4 × 4
-                  <br />à coller ici
+                  <br />{t("à coller ici", "attach here")}
                 </span>
               )}
             </div>
@@ -93,126 +96,122 @@ export function FicheLogement({ dossier: d, tarifs }: { dossier: DossierRecord; 
 
           {!f ? (
             <p className="mt-[10mm] border border-neutral-300 p-4 text-center text-[11px]">
-              Ce dossier a été déposé avant la mise en ligne de la fiche détaillée : seules les informations ci-dessous sont disponibles.
+              {t("Ce dossier a été déposé avant la mise en ligne de la fiche détaillée : seules les informations ci-dessous sont disponibles.", "This application was submitted before the detailed form was available. Only the information below is available.")}
               <br />
-              {nomComplet} · matricule {d.matricule} · {d.faculte} · {d.niveau}
+              {nomComplet}{t(" · matricule ", " · student ID ")}{d.matricule} · {d.faculte} · {d.niveau}
             </p>
           ) : (
             <>
               <Tableau
-                titre="État-civil du candidat"
+                titre={t("État-civil du candidat", "Applicant's personal details")}
                 colonnes={[
-                  ["Noms et prénoms", nomComplet],
-                  ["Date et lieu de naissance", `${d.dateNaissance ?? "—"} à ${lieu}`],
-                  ["Sexe", f.sexe],
-                  ["Handicap", oui(d.handicap)],
-                  ["E-mail", d.email?.toLowerCase()],
+                  [t("Noms et prénoms", "Full name"), nomComplet],
+                  [t("Date et lieu de naissance", "Date and place of birth"), t(`${d.dateNaissance ?? "—"} à ${lieu}`, `${d.dateNaissance ?? "—"} in ${lieu}`)],
+                  [t("Sexe", "Sex"), f.sexe && s(f.sexe)],
+                  [t("Handicap", "Disability"), oui(d.handicap)],
+                  [t("E-mail", "Email"), d.email?.toLowerCase()],
                 ]}
               />
               <Tableau
                 colonnes={[
-                  ["Résidence actuelle", f.residenceActuelle],
-                  ["Téléphone", d.telephone],
-                  ["Nationalité", f.nationalite],
-                  ["Région d'origine", f.regionOrigine],
-                  ["Département d'origine", f.departementOrigine],
+                  [t("Résidence actuelle", "Current address"), f.residenceActuelle],
+                  [t("Téléphone", "Phone"), d.telephone],
+                  [t("Nationalité", "Nationality"), f.nationalite === "Cameroun" ? t("Cameroun", "Cameroon") : f.nationalite],
+                  [t("Région d'origine", "Region of origin"), f.regionOrigine],
+                  [t("Département d'origine", "Division of origin"), f.departementOrigine],
                 ]}
               />
               <Tableau
-                titre="Cursus scolaire"
+                titre={t("Cursus scolaire", "Academic history")}
                 colonnes={[
-                  ["Établissement", d.faculte],
-                  ["N° matricule", d.matricule],
-                  ["Niveau d'études", d.niveau],
-                  ["Filière", f.filiere],
-                  ["Niveau/classe reprise", f.classeReprise],
-                  ["Avez-vous habité la Cité-U ?", oui(f.dejaHabite)],
-                  ["La 1ère année", f.dejaHabite ? f.premiereAnnee : ""],
-                  ["La dernière année", f.dejaHabite ? f.derniereAnnee : ""],
+                  [t("Établissement", "Institution"), d.faculte],
+                  [t("N° matricule", "Student ID number"), d.matricule],
+                  [t("Niveau d'études", "Year of study"), d.niveau],
+                  [t("Filière", "Programme"), f.filiere],
+                  [t("Niveau/classe reprise", "Year or class being repeated"), f.classeReprise],
+                  [t("Avez-vous habité la Cité-U ?", "Previously lived in a university residence?"), oui(f.dejaHabite)],
+                  [t("La 1ère année", "First year"), f.dejaHabite ? f.premiereAnnee : ""],
+                  [t("La dernière année", "Last year"), f.dejaHabite ? f.derniereAnnee : ""],
                 ]}
               />
               <Tableau
-                titre="Autres renseignements"
+                titre={t("Autres renseignements", "Additional information")}
                 colonnes={[
-                  ["Nom du père", f.nomPere],
-                  ["Profession du père", f.professionPere],
-                  ["Nom de la mère", f.nomMere],
-                  ["Profession de la mère", f.professionMere],
-                  ["Adresse des parents", d.adresseFamille],
-                  ["Correspondant à Yaoundé", f.correspondant],
-                  ["Téléphone", f.telephoneCorrespondant],
-                  ["Ville/Adresse", f.villeCorrespondant],
+                  [t("Nom du père", "Father's name"), f.nomPere],
+                  [t("Profession du père", "Father's occupation"), f.professionPere],
+                  [t("Nom de la mère", "Mother's name"), f.nomMere],
+                  [t("Profession de la mère", "Mother's occupation"), f.professionMere],
+                  [t("Adresse des parents", "Parents' address"), d.adresseFamille],
+                  [t("Correspondant à Yaoundé", "Contact in Yaoundé"), f.correspondant],
+                  [t("Téléphone", "Phone"), f.telephoneCorrespondant],
+                  [t("Ville/Adresse", "City / address"), f.villeCorrespondant],
                 ]}
               />
               <Tableau
-                titre="Sports et arts"
+                titre={t("Sports et arts", "Sports and arts")}
                 colonnes={[
-                  ["Pratiquez-vous un sport ?", oui(f.sport)],
-                  ["Pratiquez-vous un art ?", oui(f.art)],
+                  [t("Pratiquez-vous un sport ?", "Do you play any sports?"), oui(f.sport)],
+                  [t("Pratiquez-vous un art ?", "Do you practise any arts?"), oui(f.art)],
                 ]}
               />
               <p className="flex justify-between border-b border-neutral-300 px-1 py-[1mm] text-[9px]">
-                <span>Je déclare sur l&apos;honneur que les informations saisies sont exactes.</span>
-                <span className="font-bold">CONFIRMÉE</span>
+                <span>{t("Je déclare sur l'honneur que les informations saisies sont exactes.", "I declare that the information I provided is accurate.")}</span>
+                <span className="font-bold">{t("CONFIRMÉE", "CONFIRMED")}</span>
               </p>
 
               <section className="mt-[3mm] text-[9.5px] leading-[1.32]">
-                <h2 className="text-[10.5px] font-bold uppercase">Engagement</h2>
+                <h2 className="text-[10.5px] font-bold uppercase">{t("Engagement", "Declaration")}</h2>
                 <p className="line-clamp-1">
-                  Je soussigné(e), <b>{nomComplet}</b>, né(e) le <b>{d.dateNaissance}</b> à <b>{lieu}</b>
+                  {t("Je soussigné(e), ", "I, the undersigned, ")}<b>{nomComplet}</b>{t(", né(e) le ", ", born on ")}<b>{d.dateNaissance}</b>{t(" à ", " in ")}<b>{lieu}</b>
                 </p>
                 <p className="line-clamp-1">
-                  Téléphone : <b>{d.telephone}</b> Email : <b>{d.email?.toLowerCase()}</b>
+                  {t("Téléphone : ", "Phone: ")}<b>{d.telephone}</b>{t(" Email : ", " Email: ")}<b>{d.email?.toLowerCase()}</b>
                 </p>
                 <p className="line-clamp-2">
-                  Établissement : <b className="uppercase">{d.faculte}</b> Filière : <b className="uppercase">{f.filiere}</b> Niveau :{" "}
-                  <b>{d.niveau}</b> Matricule : <b>{d.matricule}</b>
+                  {t("Établissement : ", "Institution: ")}<b className="uppercase">{d.faculte}</b>{t(" Filière : ", " Programme: ")}<b className="uppercase">{f.filiere}</b>{t(" Niveau :", " Year of study:")}{" "}
+                  <b>{d.niveau}</b>{t(" Matricule : ", " Student ID: ")}<b>{d.matricule}</b>
                 </p>
                 <p>
-                  m&apos;engage, au cas où une chambre venait à m&apos;être attribuée, à respecter scrupuleusement le Règlement Intérieur de la
-                  Cité Universitaire, et notamment :
+                  {t("m'engage, au cas où une chambre venait à m'être attribuée, à respecter scrupuleusement le Règlement Intérieur de la Cité Universitaire, et notamment :", "agree to follow the university residence rules if I am assigned a room. In particular, I agree to:")}
                 </p>
                 <ul className="list-disc pl-[5mm]">
                   <li>
-                    à payer intégralement mon loyer annuel (dix (10) mois allant du 1er octobre au 31 juillet de l&apos;année académique en
-                    cours) soit :
+                    {t("à payer intégralement mon loyer annuel (dix (10) mois allant du 1er octobre au 31 juillet de l'année académique en cours) soit :", "pay my annual rent in full (ten months, from 1 October to 31 July of the current academic year):")}
                     <ul className="list-disc pl-[5mm]">
                       <li>
-                        Chambre individuelle :{" "}
+                        {t("Chambre individuelle :", "Single room:")}{" "}
                         <b>
-                          {fr(loyer(tarifs.Individuelle) / 10)} Frs x 10 = {fr(loyer(tarifs.Individuelle))} Frs (loyer) + {fr(CAUTION)} Frs
-                          (caution) = {fr(tarifs.Individuelle)} Frs ;
+                          {montant(loyer(tarifs.Individuelle) / 10)}{t(" Frs x 10 = ", " FCFA × 10 = ")}{montant(loyer(tarifs.Individuelle))}{t(" Frs (loyer) + ", " FCFA (rent) + ")}{montant(CAUTION)}{t(" Frs (caution) = ", " FCFA (deposit) = ")}{montant(tarifs.Individuelle)}{t(" Frs ;", " FCFA;")}
                         </b>
                       </li>
                       <li>
-                        Chambre collective :{" "}
+                        {t("Chambre collective :", "Shared room:")}{" "}
                         <b>
-                          {fr(loyer(tarifs.Commune) / 10)} Frs x 10 = {fr(loyer(tarifs.Commune))} Frs (loyer) + {fr(CAUTION)} Frs (caution) ={" "}
-                          {fr(tarifs.Commune)} Frs ;
+                          {montant(loyer(tarifs.Commune) / 10)}{t(" Frs x 10 = ", " FCFA × 10 = ")}{montant(loyer(tarifs.Commune))}{t(" Frs (loyer) + ", " FCFA (rent) + ")}{montant(CAUTION)}{t(" Frs (caution) =", " FCFA (deposit) =")}{" "}
+                          {montant(tarifs.Commune)}{t(" Frs ;", " FCFA;")}
                         </b>
                       </li>
                     </ul>
                   </li>
-                  {engagements.map((e, i) => (
-                    <li key={e} className={i === 0 ? "font-bold" : ""}>
-                      {e}
+                  {engagementsLogement(t).map(({ key, label }, i) => (
+                    <li key={key} className={i === 0 ? "font-bold" : ""}>
+                      {label}
                     </li>
                   ))}
                 </ul>
                 <p>
-                  Faute pour moi d&apos;observer scrupuleusement ces points du Règlement Intérieur, j&apos;accepte que me soient appliquées les
-                  sanctions prévues par ledit Règlement.
+                  {t("Faute pour moi d'observer scrupuleusement ces points du Règlement Intérieur, j'accepte que me soient appliquées les sanctions prévues par ledit Règlement.", "If I fail to follow these rules, I accept the penalties set out in them.")}
                 </p>
               </section>
 
               {/* Le bloc de signature occupe la hauteur restante de la page */}
               <footer className="mt-[3mm] flex flex-1 flex-col justify-between text-[9.5px]">
                 <div>
-                  <p className="uppercase">Lu et approuvé</p>
+                  <p className="uppercase">{t("Lu et approuvé", "Read and agreed")}</p>
                   <p>Signature</p>
                 </div>
                 <p className="text-[8px] text-neutral-600">
-                  Engagement accepté en ligne le {f.engagementLe} par {nomComplet} — dossier {d.numero}.
+                  {t("Engagement accepté en ligne le ", "Declaration agreed online on ")}{f.engagementLe}{t(" par ", " by ")}{nomComplet}{t(" — dossier ", " — application ")}{d.numero}.
                 </p>
               </footer>
             </>

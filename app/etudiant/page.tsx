@@ -1,5 +1,7 @@
 "use client"
 
+import { useI18n } from "@/lib/i18n/client"
+
 import { useState } from "react"
 import Link from "next/link"
 import { MobileTopBar } from "@/components/mobile-frame"
@@ -31,10 +33,12 @@ import { TimelineTracker } from "@/components/shared/timeline-tracker"
 import { AvatarInitials } from "@/components/shared/avatar-initials"
 import { ModalDialog } from "@/components/shared/modal-dialog"
 import { EmptyState } from "@/components/shared/empty-state"
+import { dateEtudiant, evenementEtudiant, libelleEtudiant } from "./presentation"
 
 const etapes = ["Soumis", "En examen", "Retenu", "Attribué"] as const
 
 export default function EtudiantPage() {
+  const { t, s, locale, intl } = useI18n()
   const { user, logout } = useSession()
   const { dossiers, isLoaded } = useDossiersStore()
   const inbox = useInbox()
@@ -43,7 +47,9 @@ export default function EtudiantPage() {
   const [showNotifications, setShowNotifications] = useState(false)
 
   const dossier = dossiers[0] ?? null
-  const fmt = (n: number) => n.toLocaleString("fr-FR")
+  const fmt = (n: number) => n.toLocaleString(t("fr-FR", intl))
+  const date = (value?: string) => dateEtudiant(value, locale, intl)
+  const niveau = dossier?.niveau ?? user?.niveau
 
   const ouvrirNotifications = () => {
     setShowNotifications(true)
@@ -55,7 +61,7 @@ export default function EtudiantPage() {
 
   return (
     <div className="min-h-dvh bg-background pb-12">
-      <MobileTopBar title="Espace étudiant" />
+      <MobileTopBar title={t("Espace étudiant", "Student area")} />
 
       <main className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-5 lg:px-8 lg:py-8">
         {/* Identité */}
@@ -68,14 +74,14 @@ export default function EtudiantPage() {
             statusIndicator="online"
           />
           <div className="flex flex-1 flex-col">
-            <p className="font-semibold tracking-tight">{user ? `${user.prenom} ${user.nom}` : "Chargement…"}</p>
+            <p className="font-semibold tracking-tight">{user ? `${user.prenom} ${user.nom}` : t("Chargement…", "Loading…")}</p>
             <p className="text-sm text-muted-foreground">
-              {[user?.matricule, dossier?.niveau ?? user?.niveau].filter(Boolean).join(" · ")}
+              {[user?.matricule, niveau && libelleEtudiant(niveau, t, s)].filter(Boolean).join(" · ")}
             </p>
           </div>
           <button
             onClick={ouvrirNotifications}
-            aria-label={`Notifications${inbox.nonLues ? ` (${inbox.nonLues} non lues)` : ""}`}
+            aria-label={inbox.nonLues ? t(`Notifications (${inbox.nonLues} non lues)`, `Notifications (${inbox.nonLues} unread)`) : "Notifications"}
             className="relative flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-accent"
           >
             <Bell className="h-5 w-5" strokeWidth={1.75} />
@@ -85,7 +91,7 @@ export default function EtudiantPage() {
           </button>
           <button
             onClick={logout}
-            aria-label="Se déconnecter"
+            aria-label={t("Se déconnecter", "Sign out")}
             className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
             <LogOut className="h-5 w-5" strokeWidth={1.75} />
@@ -95,15 +101,15 @@ export default function EtudiantPage() {
         {isLoaded && !dossier && (
           <EmptyState
             icon={FileText}
-            title="Aucun dossier de logement"
-            description="Vous n'avez pas encore déposé de demande pour cette campagne. Préparez votre fiche d'information signée et vos pièces justificatives."
+            title={t("Aucun dossier de logement", "No housing application")}
+            description={t("Vous n'avez pas encore déposé de demande pour cette campagne. Préparez votre fiche d'information signée et vos pièces justificatives.", "You haven't applied in this application round yet. Have your signed information form and supporting documents ready.")}
             action={
               <Link
                 href="/etudiant/demande"
                 className="flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
               >
                 <Plus className="h-4 w-4" strokeWidth={2} />
-                Déposer une demande
+                {t("Déposer une demande", "Apply for housing")}
               </Link>
             }
           />
@@ -118,30 +124,30 @@ export default function EtudiantPage() {
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium uppercase tracking-wider opacity-70">
-                  Dossier de logement UY1
+                  {t("Dossier de logement UY1", "UY1 housing application")}
                 </span>
                 <StatusBadge status={dossier.statut} showIcon />
               </div>
               <p className="mt-3 font-mono text-lg font-bold tracking-tight">{dossier.numero}</p>
-              <p className="mt-1 text-sm opacity-70">Déposé le {dossier.date}</p>
+              <p className="mt-1 text-sm opacity-70">{t("Déposé le ", "Submitted on ")}{date(dossier.date)}</p>
               <div className="mt-3 flex items-center gap-1 text-xs opacity-75">
                 <Eye className="h-3.5 w-3.5" strokeWidth={2} />
-                Appuyez pour voir le détail complet
+                {t("Appuyez pour voir le détail complet", "Tap to view full details")}
               </div>
             </Link>
 
             {/* Suivi de statut */}
             <section className="rounded-3xl border border-border bg-card p-5">
               <h2 className="mb-4 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-                Suivi en temps réel
+                {t("Suivi en temps réel", "Live application tracking")}
               </h2>
               {dossier.statut === "Refusé" ? (
                 <div className="flex flex-col gap-3">
                   <p className="text-sm text-muted-foreground">
-                    Votre dossier n&apos;a pas été retenu.{" "}
+                    {t("Votre dossier n'a pas été retenu.", "Your application was not approved.")}{" "}
                     {dossier.recours
-                      ? `Recours ${dossier.recours.statut.toLowerCase()}.`
-                      : "Vous pouvez déposer un recours motivé."}
+                      ? t(`Recours ${dossier.recours.statut.toLowerCase()}.`, `Appeal ${s(dossier.recours.statut).toLowerCase()}.`)
+                      : t("Vous pouvez déposer un recours motivé.", "You can submit an appeal explaining your reasons.")}
                   </p>
                   {!dossier.recours && (
                     <Link
@@ -149,13 +155,13 @@ export default function EtudiantPage() {
                       className="flex items-center justify-center gap-2 rounded-full border border-border bg-secondary py-2.5 text-sm font-medium transition-colors hover:bg-accent"
                     >
                       <Scale className="h-4 w-4" strokeWidth={1.75} />
-                      Déposer un recours
+                      {t("Déposer un recours", "Submit an appeal")}
                     </Link>
                   )}
                 </div>
               ) : (
                 <TimelineTracker
-                  steps={etapes.map((label, i) => ({ label, done: i <= rang, current: i === rang + 1 }))}
+                  steps={etapes.map((label, i) => ({ label: s(label), done: i <= rang, current: i === rang + 1 }))}
                 />
               )}
             </section>
@@ -173,20 +179,20 @@ export default function EtudiantPage() {
                   <div className="flex items-center gap-2">
                     <DoorClosed className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
                     <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-                      Localisation sur le campus
+                      {t("Localisation sur le campus", "Campus location")}
                     </h2>
                   </div>
                   <p className="mt-3 text-xl font-semibold tracking-tight">{dossier.chambre.numero}</p>
                   <div className="mt-1 flex items-center gap-1 text-sm text-muted-foreground">
                     <MapPin className="h-3.5 w-3.5" strokeWidth={1.75} />
                     <span>
-                      {dossier.chambre.cite} · Bâtiment {dossier.chambre.batiment} · {dossier.chambre.niveau}
+                      {dossier.chambre.cite}{t(" · Bâtiment ", " · Building ")}{dossier.chambre.batiment} · {dossier.chambre.niveau}
                     </span>
                   </div>
                   <Separator className="my-4" />
                   <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground">Capacité autorisée</span>
-                    <span className="font-medium">{dossier.chambre.capacite ?? 2} places</span>
+                    <span className="text-muted-foreground">{t("Capacité autorisée", "Maximum occupancy")}</span>
+                    <span className="font-medium">{dossier.chambre.capacite ?? 2}{t(" places", " places")}</span>
                   </div>
                 </section>
               </>
@@ -194,10 +200,10 @@ export default function EtudiantPage() {
               <section className="rounded-3xl border border-border bg-card p-5">
                 <div className="flex items-center gap-2">
                   <DoorClosed className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
-                  <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Chambre</h2>
+                  <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">{t("Chambre", "Room")}</h2>
                 </div>
                 <p className="mt-3 text-sm text-muted-foreground">
-                  Aucune chambre attribuée pour le moment. Demande : chambre {dossier.typeChambre.toLowerCase()},{" "}
+                  {t("Aucune chambre attribuée pour le moment. Demande : chambre ", "No room has been assigned yet. Room requested: ")}{s(dossier.typeChambre).toLowerCase()},{" "}
                   {dossier.cite}.
                 </p>
               </section>
@@ -209,7 +215,7 @@ export default function EtudiantPage() {
                 <div className="flex items-center gap-2">
                   <Smartphone className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
                   <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-                    Paiement des frais
+                    {t("Paiement des frais", "Housing payments")}
                   </h2>
                 </div>
                 <div className="mt-3 flex items-baseline justify-between">
@@ -226,18 +232,18 @@ export default function EtudiantPage() {
                   className="mt-3 h-2"
                 />
                 {dossier.paiement.paye >= dossier.paiement.total ? (
-                  <p className="mt-2 text-xs text-muted-foreground">Loyer intégralement réglé.</p>
+                  <p className="mt-2 text-xs text-muted-foreground">{t("Loyer intégralement réglé.", "Your rent is paid in full.")}</p>
                 ) : (
                   <>
                     <p className="mt-2 text-xs text-muted-foreground">
-                      Reste {fmt(dossier.paiement.total - dossier.paiement.paye)} FCFA · échéance{" "}
-                      {dossier.paiement.echeance}
+                      {t("Reste ", "Balance: ")}{fmt(dossier.paiement.total - dossier.paiement.paye)}{t(" FCFA · échéance", " FCFA · due")}{" "}
+                      {date(dossier.paiement.echeance)}
                     </p>
                     <Link
                       href="/etudiant/paiement"
                       className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-primary py-3 text-sm font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-90"
                     >
-                      Régler le solde
+                      {t("Régler le solde", "Pay the balance")}
                     </Link>
                   </>
                 )}
@@ -249,7 +255,7 @@ export default function EtudiantPage() {
               <div className="flex items-center gap-2">
                 <FileText className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
                 <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-                  Pièces justificatives ({dossier.pieces.length})
+                  {t("Pièces justificatives (", "Supporting documents (")}{dossier.pieces.length})
                 </h2>
               </div>
               <ul className="mt-3 flex flex-col">
@@ -257,7 +263,7 @@ export default function EtudiantPage() {
                   <li key={p.nom}>
                     {i > 0 && <Separator className="my-1" />}
                     <div className="flex items-center justify-between gap-3 py-2">
-                      <span className="text-sm">{p.nom}</span>
+                      <span className="text-sm">{s(p.nom)}</span>
                       <StatusBadge status={p.statut} size="sm" showIcon />
                     </div>
                   </li>
@@ -267,7 +273,7 @@ export default function EtudiantPage() {
                 href="/etudiant/dossier"
                 className="mt-3 flex w-full items-center justify-between rounded-2xl bg-secondary px-4 py-3 text-sm font-medium transition-colors hover:bg-accent"
               >
-                Voir tout l&apos;historique du dossier
+                {t("Voir tout l'historique du dossier", "View full application history")}
                 <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
               </Link>
             </section>
@@ -295,15 +301,15 @@ export default function EtudiantPage() {
             </div>
             <div className="flex flex-1 flex-col">
               <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                Renouvellement {periode}
+                {t("Renouvellement ", "Renewal ")}{periode}
               </p>
               <p className="font-semibold tracking-tight">
                 {renouvellement.statut === "Non répondu"
-                  ? `Action requise avant le ${dateLimite}`
-                  : `Statut : ${renouvellement.statut}`}
+                  ? t(`Action requise avant le ${dateLimite}`, `Action required by ${date(dateLimite)}`)
+                  : t(`Statut : ${renouvellement.statut}`, `Status: ${s(renouvellement.statut)}`)}
               </p>
               <p className="text-sm text-muted-foreground">
-                Chambre {renouvellement.chambre} · {renouvellement.cite}
+                {t("Chambre ", "Room ")}{renouvellement.chambre} · {renouvellement.cite}
               </p>
             </div>
             <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
@@ -319,8 +325,8 @@ export default function EtudiantPage() {
             <Wrench className="h-5 w-5" strokeWidth={1.75} />
           </div>
           <div className="flex flex-1 flex-col">
-            <p className="font-semibold tracking-tight">Signaler une panne</p>
-            <p className="text-sm text-muted-foreground">Fuite, électricité, serrure, Wi-Fi…</p>
+            <p className="font-semibold tracking-tight">{t("Signaler une panne", "Report a maintenance issue")}</p>
+            <p className="text-sm text-muted-foreground">{t("Fuite, électricité, serrure, Wi-Fi…", "Leaks, electricity, locks, Wi-Fi…")}</p>
           </div>
           <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
         </Link>
@@ -334,8 +340,8 @@ export default function EtudiantPage() {
             <Megaphone className="h-5 w-5" strokeWidth={1.75} />
           </div>
           <div className="flex flex-1 flex-col">
-            <p className="font-semibold tracking-tight">Vie de la cité</p>
-            <p className="text-sm text-muted-foreground">Délégués, nettoyage des week-ends, annonces</p>
+            <p className="font-semibold tracking-tight">{t("Vie de la cité", "Residence life")}</p>
+            <p className="text-sm text-muted-foreground">{t("Délégués, nettoyage des week-ends, annonces", "Representatives, weekend cleaning and announcements")}</p>
           </div>
           <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
         </Link>
@@ -349,8 +355,8 @@ export default function EtudiantPage() {
             <HeartHandshake className="h-5 w-5" strokeWidth={1.75} />
           </div>
           <div className="flex flex-1 flex-col">
-            <p className="font-semibold tracking-tight">Services & vie résidentielle</p>
-            <p className="text-sm text-muted-foreground">Documents, colocation, incidents, accessibilité</p>
+            <p className="font-semibold tracking-tight">{t("Services & vie résidentielle", "Resident services")}</p>
+            <p className="text-sm text-muted-foreground">{t("Documents, colocation, incidents, accessibilité", "Documents, roommate requests, incidents and accessibility")}</p>
           </div>
           <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
         </Link>
@@ -360,11 +366,11 @@ export default function EtudiantPage() {
           <div className="flex items-center gap-2">
             <CalendarDays className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
             <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-              Activités à venir
+              {t("Activités à venir", "Upcoming activities")}
             </h2>
           </div>
           {aVenir.length === 0 ? (
-            <p className="mt-3 text-sm text-muted-foreground">Aucune activité programmée.</p>
+            <p className="mt-3 text-sm text-muted-foreground">{t("Aucune activité programmée.", "No activities scheduled.")}</p>
           ) : (
             <ul className="mt-3 flex flex-col">
               {aVenir.map((a, i) => (
@@ -374,7 +380,7 @@ export default function EtudiantPage() {
                     <div className="flex flex-col gap-0.5">
                       <span className="text-sm font-medium">{a.titre}</span>
                       <span className="text-xs text-muted-foreground">
-                        {a.date} · {a.heure}
+                        {date(a.date)} · {a.heure}
                       </span>
                     </div>
                     <StatusBadge status={a.inscrit ? "Validé" : a.statut} size="sm" />
@@ -387,7 +393,7 @@ export default function EtudiantPage() {
             href="/etudiant/activites"
             className="mt-3 flex w-full items-center justify-between rounded-2xl bg-secondary px-4 py-3 text-sm font-medium transition-colors hover:bg-accent"
           >
-            Voir toutes les activités
+            {t("Voir toutes les activités", "View all activities")}
             <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
           </Link>
         </section>
@@ -398,10 +404,10 @@ export default function EtudiantPage() {
         isOpen={showNotifications}
         onClose={() => setShowNotifications(false)}
         title="Notifications"
-        subtitle="Messages de la DCOU concernant votre logement"
+        subtitle={t("Messages de la DCOU concernant votre logement", "Messages from the DCOU about your housing")}
       >
         {inbox.items.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">Aucune notification pour le moment.</p>
+          <p className="py-6 text-center text-sm text-muted-foreground">{t("Aucune notification pour le moment.", "No notifications yet.")}</p>
         ) : (
           <ul className="flex flex-col gap-3 py-2">
             {inbox.items.map((n) => (
@@ -411,10 +417,10 @@ export default function EtudiantPage() {
                   n.lu ? "border-border bg-card" : "border-primary/20 bg-primary/5"
                 }`}
               >
-                <span className="text-xs font-semibold">{n.titre}</span>
-                <p className="text-[11px] leading-relaxed text-muted-foreground">{n.message}</p>
+                <span className="text-xs font-semibold">{evenementEtudiant(n.titre, t, s)}</span>
+                <p className="text-[11px] leading-relaxed text-muted-foreground">{libelleEtudiant(n.message, t, s)}</p>
                 <span className="mt-1 text-[10px] text-muted-foreground/70">
-                  {n.date} · {n.type}
+                  {date(n.date)} · {libelleEtudiant(n.type, t, s)}
                 </span>
               </li>
             ))}

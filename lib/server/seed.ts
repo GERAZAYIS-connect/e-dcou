@@ -1,7 +1,8 @@
 import crypto from "node:crypto"
 import type { Db } from "./db"
-import { hashPassword, verifyPassword } from "./http"
+import { hashPassword } from "./http"
 import { calculateDynamicScore } from "../scoring"
+import { AGE_MAX_DEFAUT, AGE_MIN_DEFAUT } from "../age"
 import { ETABLISSEMENTS_UY1, type FicheLogementData } from "../types"
 import {
   activites,
@@ -223,19 +224,20 @@ function ficheSeed(s: SeedDossier, idx: number): FicheLogementData {
 }
 
 /**
- * Initialise une base vide en production sans jeu de démonstration : un compte administrateur
- * issu de l'environnement, des paramètres neutres (dépôt fermé) et les critères par défaut.
+ * Initialise uniquement une base neuve en production sans jeu de démonstration.
+ * Les variables d'environnement servent à créer le premier administrateur, jamais à récupérer un compte.
  */
 export function initialiserProduction(d: Db) {
+  if (d.get("SELECT 1 FROM users LIMIT 1")) return
   const email = process.env.DCOU_ADMIN_EMAIL?.trim().toLowerCase()
-  const motDePasse = process.env.DCOU_ADMIN_PASSWORD
+  const motDePasse = process.env.DCOU_ADMIN_PASSWORD?.trim()
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
     throw new Error("Base vide en production : définissez DCOU_ADMIN_EMAIL et DCOU_ADMIN_PASSWORD pour créer le compte administrateur.")
-  if (!motDePasse || motDePasse.length < 8)
-    throw new Error("DCOU_ADMIN_PASSWORD doit contenir au moins 8 caractères.")
+  if (!motDePasse || motDePasse.length < 8 || motDePasse.length > 300)
+    throw new Error("DCOU_ADMIN_PASSWORD doit contenir entre 8 et 300 caractères.")
   const Y = anneeCampagne()
   const settings = {
-    campagne: { annee: `${Y} – ${Y + 1}`, depotOuvert: false, dateDebut: dansJ(0), dateFin: dansJ(60), echeancePaiement: dansJ(75) },
+    campagne: { annee: `${Y} – ${Y + 1}`, depotOuvert: false, dateDebut: dansJ(0), dateFin: dansJ(60), echeancePaiement: dansJ(75), ageMin: AGE_MIN_DEFAUT, ageMax: AGE_MAX_DEFAUT },
     tarifs: { Commune: 50000, Individuelle: 60000 },
     options: { paiementMomo: false, validationOcr: false, notificationsSms: false, maquette3d: false },
     etablissements: ETABLISSEMENTS_UY1,
@@ -256,55 +258,6 @@ export function initialiserProduction(d: Db) {
     "INSERT INTO audit_log (acteur, action, detail) VALUES ('Système', 'Base initialisée', ?)",
     `Compte administrateur ${email} créé ; campagne ${settings.campagne.annee} fermée en attente de configuration`,
   )
-}
-
-/**
- * Aligne le compte administrateur sur `DCOU_ADMIN_EMAIL` / `DCOU_ADMIN_PASSWORD`.
- * Appelé même si la base contient déjà des données : en production, ces variables
- * restent la source de vérité au démarrage.
- */
-export function assurerAdmin(d: Db) {
-  const email = process.env.DCOU_ADMIN_EMAIL?.trim().toLowerCase()
-  const mdp = process.env.DCOU_ADMIN_PASSWORD
-  if (!email && !mdp) return
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
-    throw new Error("DCOU_ADMIN_EMAIL doit être une adresse email valide.")
-  if (!mdp || mdp.length < 8)
-    throw new Error("DCOU_ADMIN_PASSWORD doit contenir au moins 8 caractères.")
-
-  const existant = d.get("SELECT * FROM users WHERE email = ?", email)
-  if (existant) {
-    if (existant.role !== "ADMIN")
-      throw new Error(`DCOU_ADMIN_EMAIL appartient déjà à un compte ${existant.role} : utilisez une autre adresse.`)
-    const motDePasseChange = !verifyPassword(mdp, existant.password_hash)
-    if (motDePasseChange || !existant.actif)
-      d.tx(() => {
-        d.run(
-          "UPDATE users SET password_hash = ?, actif = 1 WHERE id = ?",
-          motDePasseChange ? hashPassword(mdp) : existant.password_hash,
-          existant.id,
-        )
-        d.run(
-          "INSERT INTO audit_log (acteur, action, detail) VALUES ('Système', 'Compte administrateur synchronisé', ?)",
-          email,
-        )
-      })
-    return
-  }
-
-  d.tx(() => {
-    d.run(
-      "INSERT INTO users (role, nom, prenom, email, password_hash) VALUES ('ADMIN', ?, ?, ?, ?)",
-      process.env.DCOU_ADMIN_NOM?.trim() || "Admin",
-      process.env.DCOU_ADMIN_PRENOM?.trim() || "DCOU",
-      email,
-      hashPassword(mdp),
-    )
-    d.run(
-      "INSERT INTO audit_log (acteur, action, detail) VALUES ('Système', 'Compte administrateur créé', ?)",
-      `Compte ${email} créé depuis l'environnement`,
-    )
-  })
 }
 
 export function seed(d: Db) {
@@ -329,6 +282,8 @@ export function seed(d: Db) {
     dateDebut: dansJ(-30),
     dateFin: dansJ(60),
     echeancePaiement: dansJ(75),
+    ageMin: AGE_MIN_DEFAUT,
+    ageMax: AGE_MAX_DEFAUT,
   }
   const settings = {
     campagne,

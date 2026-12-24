@@ -149,13 +149,14 @@ Légende : `OK` fait · `EN COURS` en cours · `A FAIRE` à faire · `EXTERNE` n
 ### Ce qui reste simulé
 | Élément | Comportement actuel | Fichier à remplacer |
 |---|---|---|
-| Mobile Money | Confirmation immédiate ; numéro finissant par `0000` = refus ; versement guichet validé par le comptable | `lib/server/providers.ts` → `paymentProvider` |
+| Mobile Money | Simulation en développement uniquement ; en production, seul le versement guichet reste disponible | `lib/server/providers.ts` → `paymentProvider` |
 | SMS / email | Boîte étudiant + journal console | `lib/server/providers.ts` → `sendMessage` |
-| OCR | Pré-remplissage depuis le compte | `lib/server/providers.ts` → `extractFiche` |
 | Archives historiques | Références de l'ancien registre, sans fichier | — |
 | Données initiales | 48 dossiers de démonstration | `lib/server/seed.ts` |
 
 ### Points d'attention
+- **Français / anglais** : le sélecteur conserve le choix sur cet appareil. Les libellés, messages courants et exports suivent la langue choisie ; les notes, annonces et autres textes saisis restent dans leur langue d’origine. Le libellé officiel à signer sur la fiche PDF reste en français.
+- **Numérisation** : caméra ou import de fichier. L’OCR local en français s’active dans les paramètres ; l’étudiant confirme les suggestions lui-même. Voir `SECURITY-OPS.md` pour les contrôles 4 × 4 et les réglages d’hébergement.
 - **Inscription étudiant** : le matricule est contrôlé sur sa forme, pas auprès de la scolarité.
 - **`node:sqlite`** : adapté démo/pilote ; passer à PostgreSQL en production.
 - **Vercel** : filesystem en lecture seule → repli sur `/tmp/dcou-data`, données éphémères. Définir `DCOU_SEED_DEMO=1` + `DCOU_DEMO_PASSWORD` (démo) ou `DCOU_ADMIN_EMAIL`/`DCOU_ADMIN_PASSWORD`, ou héberger la base ailleurs.

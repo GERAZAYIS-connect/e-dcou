@@ -2,8 +2,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import type { SQLInputValue } from "node:sqlite"
-import Database from "libsql"
-import { assurerAdmin, creerConcierges, creerMembresCommission, initialiserProduction, seed } from "./seed"
+import { creerConcierges, creerMembresCommission, initialiserProduction, seed } from "./seed"
 import { signerRecu, type RecuSignable } from "./signature"
 import { ELEMENTS_ETAT_DES_LIEUX, ETABLISSEMENTS_UY1 } from "../types"
 
@@ -256,6 +255,7 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT NOT NULL UNIQUE COLLATE NOCASE,
   matricule TEXT UNIQUE COLLATE NOCASE,
   telephone TEXT,
+  date_naissance TEXT,
   faculte TEXT,
   niveau TEXT,
   batiment TEXT,
@@ -268,7 +268,10 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS sessions (
   token TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  expires_at TEXT NOT NULL
+  expires_at TEXT NOT NULL,
+  totp_pending_secret TEXT,
+  totp_pending_expires_at TEXT,
+  mfa_verified INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS rate_limits (
   cle TEXT PRIMARY KEY, tentatives INTEGER NOT NULL, premiere INTEGER NOT NULL, derniere INTEGER NOT NULL
@@ -442,6 +445,7 @@ CREATE TABLE IF NOT EXISTS archives (
 CREATE TABLE IF NOT EXISTS files (
   id TEXT PRIMARY KEY, nom TEXT NOT NULL, mime TEXT NOT NULL, taille INTEGER NOT NULL, chemin TEXT NOT NULL,
   owner_id INTEGER REFERENCES users(id),
+  photo_identite INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS audit_log (
@@ -509,11 +513,10 @@ const g = globalThis as unknown as {
   __dcouSchema?: number
   __dcouSync?: () => void
   __dcouSyncAt?: number
-  __dcouAdminFait?: boolean
   __dcouPilote?: "sqlite" | "libsql"
   __dcouDistante?: boolean
 }
-const SCHEMA_VERSION = 13
+const SCHEMA_VERSION = 15
 
 /** Informations non sensibles sur le stockage, utiles au diagnostic de déploiement. */
 export function infoBase() {
@@ -646,6 +649,20 @@ function migrate(d: Db) {
   if (!d.all<{ name: string }>("PRAGMA table_info(dossiers)").some((c) => c.name === "rang_loterie"))
     d.exec("ALTER TABLE dossiers ADD COLUMN rang_loterie INTEGER")
   d.exec(SQL_P2)
+
+  // v14 : date de naissance du compte étudiant, pour contrôler l'âge d'accès à la cité.
+  if (!d.all<{ name: string }>("PRAGMA table_info(users)").some((c) => c.name === "date_naissance"))
+    d.exec("ALTER TABLE users ADD COLUMN date_naissance TEXT")
+
+  for (const [table, colonne, definition] of [
+    ["sessions", "totp_pending_secret", "TEXT"],
+    ["sessions", "totp_pending_expires_at", "TEXT"],
+    ["sessions", "mfa_verified", "INTEGER NOT NULL DEFAULT 0"],
+    ["files", "photo_identite", "INTEGER NOT NULL DEFAULT 0"],
+  ] as const) {
+    if (!d.all<{ name: string }>(`PRAGMA table_info(${table})`).some((c) => c.name === colonne))
+      d.exec(`ALTER TABLE ${table} ADD COLUMN ${colonne} ${definition}`)
+  }
 }
 
 /**
@@ -657,6 +674,8 @@ function migrate(d: Db) {
 function ouvrirBase(chemin: string): { raw: RawDb; libsql: boolean; sync?: () => void } {
   const syncUrl = process.env.DCOU_DATABASE_URL
   if (syncUrl || process.env.DCOU_DB_DRIVER === "libsql") {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- le pilote natif est chargé uniquement si configuré
+    const Database = require("libsql") as typeof import("libsql")
     const options: Record<string, unknown> = {}
     if (syncUrl) {
       options.syncUrl = syncUrl
@@ -702,12 +721,6 @@ export function db(): Db {
   if (g.__dcouSchema !== SCHEMA_VERSION) {
     migrate(g.__dcouDb)
     g.__dcouSchema = SCHEMA_VERSION
-  }
-  // Les identifiants admin de l'environnement sont la source de vérité au démarrage :
-  // ils créent le compte s'il manque ou réalignent son mot de passe.
-  if (!g.__dcouAdminFait && (process.env.DCOU_ADMIN_EMAIL || process.env.DCOU_ADMIN_PASSWORD)) {
-    assurerAdmin(g.__dcouDb)
-    g.__dcouAdminFait = true
   }
   return g.__dcouDb
 }

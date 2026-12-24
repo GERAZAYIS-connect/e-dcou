@@ -119,9 +119,9 @@
 
 | Intégration | État | Comportement actuel | Point de remplacement |
 | :--- | :---: | :--- | :--- |
-| Mobile Money | Simulée | Confirmation immédiate ; numéro finissant par `0000` = refus ; versement guichet = `En cours` | `lib/server/providers.ts` → `paymentProvider` |
+| Mobile Money | Développement uniquement | Simulation bloquée en production ; versement guichet validé séparément par la comptabilité | `lib/server/providers.ts` → `paymentProvider` |
 | SMS / email | Simulée | Message dans la boîte étudiant, journalisation console | `lib/server/providers.ts` → `sendMessage` |
-| OCR fiche | Simulé | Pré-remplissage depuis le compte, aucun moteur OCR | `lib/server/providers.ts` → `extractFiche` |
+| OCR fiche | Local, activable | Tesseract en français sur JPG/PNG, suggestions à confirmer dans le formulaire | `lib/server/ocr.ts` |
 | Stockage fichiers | Local | Disque `DCOU_DATA_DIR/uploads` | Remplacer par S3/Supabase Storage |
 | Base de données | SQLite | `node:sqlite`, adapté démo/pilote | PostgreSQL pour la production |
 

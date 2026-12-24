@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react"
 import * as THREE from "three"
+import { useI18n } from "@/lib/i18n/client"
 
 interface DigitalSeal3DProps {
   size?: number
@@ -9,6 +10,7 @@ interface DigitalSeal3DProps {
 }
 
 export function DigitalSeal3D({ size = 110, className = "" }: DigitalSeal3DProps) {
+  const { t } = useI18n()
   const containerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -132,7 +134,7 @@ export function DigitalSeal3D({ size = 110, className = "" }: DigitalSeal3DProps
       ref={containerRef}
       style={{ width: size, height: size }}
       className={`relative flex items-center justify-center ${className}`}
-      title="Sceau d'authenticité numérique DCOU"
+      title={t("Sceau d'authenticité numérique DCOU", "DCOU digital authenticity seal")}
     />
   )
 }

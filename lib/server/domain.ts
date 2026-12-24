@@ -2,7 +2,8 @@
 
 import type { Db } from "./db"
 import { fmtDate, fmtHeure, initiales, fail } from "./http"
-import { sendMessage } from "./providers"
+import { sendMessage, simulationPaiementAutorisee } from "./providers"
+import { AGE_MAX_DEFAUT, AGE_MIN_DEFAUT } from "../age"
 import type {
   BatimentItem,
   ChambreItem,
@@ -24,11 +25,14 @@ export function setSetting(d: Db, key: string, value: unknown) {
 }
 
 export function getParametres(d: Db): Parametres {
+  type Campagne = Parametres["campagne"]
+  const campagne = getSetting<Omit<Campagne, "ageMin" | "ageMax"> & Partial<Pick<Campagne, "ageMin" | "ageMax">>>(d, "campagne")
+  const options = getSetting<Parametres["options"]>(d, "options")
   return {
-    campagne: getSetting(d, "campagne"),
+    campagne: { ...campagne, ageMin: campagne.ageMin ?? AGE_MIN_DEFAUT, ageMax: campagne.ageMax ?? AGE_MAX_DEFAUT },
     tarifs: getSetting(d, "tarifs"),
     // La maquette 3D est affichée tant que l'administrateur ne l'a pas désactivée.
-    options: { maquette3d: true, ...getSetting<Partial<Parametres["options"]>>(d, "options") } as Parametres["options"],
+    options: { ...options, maquette3d: options.maquette3d !== false, paiementMomo: simulationPaiementAutorisee() && options.paiementMomo },
     etablissements: getSetting(d, "etablissements"),
   }
 }
@@ -166,6 +170,8 @@ export function attribuerChambre(d: Db, numero: string, cible: string, par: stri
   // Vérification faite dans la transaction : le dernier lit ne peut pas être attribué deux fois.
   const occupee = d.get<{ n: number }>("SELECT COUNT(*) AS n FROM dossiers WHERE chambre = ? AND numero <> ?", cible, numero)!.n
   if (occupee >= ch.capacite) fail(409, `La chambre ${cible} est complète.`)
+  if (ch.type === "Commune" && d.all("SELECT fiche FROM dossiers WHERE chambre = ? AND numero <> ?", cible, numero)
+    .some((o) => !sexeDe(r) || sexeDe(o) !== sexeDe(r))) fail(409, "Cette chambre collective n’est pas compatible avec le dossier.")
 
   const total = getParametres(d).tarifs[ch.type as "Commune" | "Individuelle"]
   d.run(
@@ -212,7 +218,7 @@ export function attribuerAuto(d: Db, numero: string): string | null {
     r.type_chambre, r.cite,
   )
   const choisie = candidates.find(
-    (c) => c.occ < c.capacite && d.all("SELECT fiche FROM dossiers WHERE chambre = ?", c.numero).every((o) => sexeDe(o) === sexe),
+    (c) => c.occ < c.capacite && d.all("SELECT fiche FROM dossiers WHERE chambre = ?", c.numero).every((o) => !!sexe && sexeDe(o) === sexe),
   )
   if (!choisie) {
     addEvent(d, numero, "Liste d'attente", `Aucune chambre ${r.type_chambre === "Commune" ? "collective" : "individuelle"} n'est libre pour le moment : une chambre vous sera attribuée dès qu'une place se libère.`, "alerte")

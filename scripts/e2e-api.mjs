@@ -3,6 +3,7 @@ import crypto from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
+import sharp from "sharp"
 
 const BASE = process.env.BASE ?? "http://localhost:3111"
 const MOT_DE_PASSE = process.env.DCOU_DEMO_PASSWORD ?? "dcou2025"
@@ -33,9 +34,10 @@ function check(label, cond, extra = "") {
 }
 
 const pdf = () => new File([Buffer.from("%PDF-1.4\n%test\n")], "piece.pdf", { type: "application/pdf" })
-async function upload(api, file = pdf()) {
+async function upload(api, file = pdf(), usage) {
   const fd = new FormData()
   fd.append("file", file)
+  if (usage) fd.append("usage", usage)
   return api("POST", "/files", fd, true)
 }
 
@@ -94,10 +96,14 @@ for (const [api, id] of [
 
 // ── Inscription d'un nouvel étudiant ──
 const mat = `26A${String(Math.floor(1000 + Math.random() * 8999))}UY1`
-r = await etu("POST", "/auth/register", { nom: "Test", prenom: "Élise", matricule: mat, email: `${mat.toLowerCase()}@etu.uy1.cm`, telephone: "677123456", motDePasse: "motdepasse1" })
+r = await etu("POST", "/auth/register", { nom: "Test", prenom: "Élise", matricule: mat, email: `${mat.toLowerCase()}@etu.uy1.cm`, telephone: "677123456", dateNaissance: "2006-01-15", motDePasse: "motdepasse1" })
 check("inscription étudiant", r.status === 200 && r.data.user.role === "ETUDIANT", r)
-r = await etu("POST", "/auth/register", { nom: "Test", prenom: "Élise", matricule: mat, email: "x@y.cm", telephone: "677123456", motDePasse: "motdepasse1" })
+r = await etu("POST", "/auth/register", { nom: "Test", prenom: "Élise", matricule: mat, email: "x@y.cm", telephone: "677123456", dateNaissance: "2006-01-15", motDePasse: "motdepasse1" })
 check("matricule en double refusé (409)", r.status === 409, r)
+r = await anon("POST", "/auth/register", { nom: "Hors", prenom: "Age", matricule: `26Z${Date.now()}`, email: `horsage${Date.now()}@etu.uy1.cm`, telephone: "677123456", dateNaissance: "1980-01-01", motDePasse: "motdepasse1" })
+check("inscription hors limite d'âge refusée", r.status === 400, r)
+r = await anon("GET", "/acces-cite")
+check("limites d'âge publiques", r.status === 200 && r.data.ageMin >= 10 && r.data.ageMax >= r.data.ageMin, r)
 
 // ── Cloisonnement ──
 r = await etu("GET", "/dossiers")
@@ -118,8 +124,10 @@ check("fichier dont le contenu ne correspond pas à l'extension refusé", r.stat
 r = await upload(etu, new File([Buffer.from("x")], "script.exe"))
 check("extension non autorisée refusée", r.status === 400, r)
 const pieces = []
+const imagePortrait = await sharp({ create: { width: 500, height: 500, channels: 3, background: "#f4f4f4" } }).png().toBuffer()
+const photo = new File([imagePortrait], "portrait-test.png", { type: "image/png" })
 for (const nom of ["Fiche d'information en ligne signée", "Carte Nationale d'Identité", "Acte de naissance", "Reçu de préinscription (nouveaux)", "02 photos 4×4"]) {
-  r = await upload(etu)
+  r = nom === "02 photos 4×4" ? await upload(etu, photo, "photo-identite") : await upload(etu)
   pieces.push({ nom, fichier: r.data.nom, fileId: r.data.id })
 }
 check("5 pièces téléversées", pieces.every((p) => p.fileId), pieces)
@@ -135,10 +143,18 @@ check("fichier d'un autre étudiant inaccessible (404)", r.status === 404, r.sta
 r = await gest("GET", `/files/${pieces[0].fileId}`)
 check("fichier non rattaché à un dossier : invisible même pour le personnel (404)", r.status === 404, r.status)
 r = await etu("POST", "/ocr", { fileId: pieces[0].fileId })
-check("OCR indisponible → pré-remplissage depuis le compte", r.status === 200 && r.data.confidence === 0 && r.data.matricule === mat, r)
+check("OCR désactivé : pas de lecture automatique", r.status === 409, r)
+const cfgOcr = (await admin("GET", "/parametres")).data
+await admin("PUT", "/parametres", { ...cfgOcr, options: { ...cfgOcr.options, validationOcr: true } })
+const scan = new FormData()
+const imageScan = await sharp(Buffer.from(`<svg width="1000" height="360" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white"/><g font-family="Arial,sans-serif" font-size="54"><text x="50" y="130">Nom : TEST</text><text x="50" y="250">Date de naissance : 15/01/2006</text></g></svg>`)).png().toBuffer()
+scan.append("file", new File([imageScan], "fiche-test.png", { type: "image/png" }))
+r = await etu("POST", "/ocr", scan, true)
+check("OCR local : lecture d’une image synthétique", r.status === 200 && r.data.nom === "TEST" && r.data.dateNaissance === "2006-01-15", r)
+await admin("PUT", "/parametres", cfgOcr)
 
 // ── Dépôt ──
-const demande = { nom: "Test", prenom: "Élise", cite: "Ancienne Cité Universitaire", typeChambre: "Commune", faculte: "Faculté des Sciences", niveau: "Licence 1", telephone: "677123456", dateNaissance: "01/01/2006", lieuNaissance: "Garoua", adresseFamille: "Garoua", boursier: true, typeEtudiant: "nouveau", pieces: pieces.slice(1), handicap: false,
+const demande = { nom: "Test", prenom: "Élise", cite: "Ancienne Cité Universitaire", typeChambre: "Commune", faculte: "Faculté des Sciences", niveau: "Licence 1", telephone: "677123456", dateNaissance: "15/01/2006", lieuNaissance: "Garoua", adresseFamille: "Garoua", boursier: true, typeEtudiant: "nouveau", pieces: pieces.slice(1), handicap: false,
   fiche: { sexe: "FÉMININ", residenceActuelle: "Ngoa-Ekellé", nationalite: "Cameroun", regionOrigine: "Nord", departementOrigine: "Bénoué", filiere: "Biochimie", classeReprise: "", dejaHabite: false, nomPere: "Test Paul", professionPere: "Enseignant", nomMere: "Test Marie", professionMere: "Commerçante", correspondant: "Test Jean", telephoneCorrespondant: "699000000", villeCorrespondant: "Yaoundé", sport: true, art: false, declaration: true, engagement: true } }
 r = await etu("POST", "/dossiers", { ...demande, pieces: pieces.slice(0, 2) })
 check("dépôt incomplet refusé (400)", r.status === 400, r)
@@ -152,7 +168,7 @@ r = await etu("POST", "/dossiers", { ...demande, fiche: { ...demande.fiche, depa
 check("département hors de la région d'origine refusé (400)", r.status === 400, r)
 r = await etu("POST", "/dossiers", demande)
 check("dépôt du dossier", r.status === 200 && r.data.statut === "Soumis" && r.data.matricule === mat, r)
-check("pièce photo en PDF : pas de photo de profil", r.data.photoId === undefined, r.data?.photoId)
+check("la photo 4 × 4 vérifiée est liée au dossier", r.data.photoId === pieces.at(-1).fileId, r.data?.photoId)
 check("fiche de logement enregistrée, avec numéro d'ordre et date d'engagement", r.data.fiche?.filiere === "Biochimie" && r.data.fiche.engagementLe && r.data.ordre > 0, r.data?.fiche)
 const num = r.data.numero
 check("score calculé (boursier, Garoua, L1) élevé", r.data.score >= 85, r.data.score)
@@ -183,6 +199,7 @@ check("commission : pièce d'un dossier transmis accessible", r.status === 200, 
 
 // ── Commission ──
 r = await comm("GET", "/commission")
+const sessionCommission = r.data.activeSessionId
 const membres = r.data.membres
 check("commission : dossier à examiner présent", r.data.dossiers.some((d) => d.numero === num && d.statut === "À examiner"), r.data.dossiers?.length)
 const presents = membres.filter((m) => m.presence === "Présent")
@@ -281,7 +298,7 @@ check("loyer soldé (3 paiements confirmés, dont le webhook)", r.data.studentPr
 
 // ── Vérification publique du reçu, webhook ──
 r = await anon("GET", `/verification/${recu.codeValidation.toLowerCase()}`)
-check("vérification publique du reçu (code, signature, QR)", r.data.valide === true && r.data.montant === 20000 && r.data.type === "RECU" && !!r.data.signature && r.data.verificationUrl.includes("/verification?code="), r)
+check("vérification publique du reçu sans identité ni chambre", r.data.valide === true && r.data.montant === 20000 && r.data.type === "RECU" && !("nom" in r.data) && !("matricule" in r.data) && !("chambre" in r.data), r)
 r = await anon("GET", "/verification/REC-0000-000000")
 check("reçu inconnu : invalide", r.data.valide === false, r)
 r = await anon("POST", "/paiements/webhook", { providerRef: "x", status: "SUCCESSFUL" })
@@ -314,6 +331,9 @@ r = await boris("POST", `/dossiers/${numBoris}/recours`, { motif: "Mon acte de n
 check("dépôt d'un recours", r.status === 200 && r.data.recours.statut === "Déposé", r)
 r = await gest("PATCH", `/dossiers/${numBoris}/recours`, { statut: "Accepté", reponse: "Pièce régularisée, réexamen accordé." })
 check("recours accepté mais pièce toujours refusée → renvoi bloqué (409)", r.status === 409, r)
+const acteCorrige = (await upload(boris)).data.id
+r = await boris("POST", `/dossiers/${numBoris}/pieces`, { nom: "Acte de naissance", fileId: acteCorrige })
+check("l’étudiant remplace sa pièce refusée ; elle doit être revue", r.status === 200 && r.data.pieces.some((p) => p.fileId === acteCorrige && p.statut === "En attente"), r)
 r = await gest("PATCH", `/dossiers/${numBoris}/pieces`, { nom: "Acte de naissance", statut: "Validé" })
 r = await gest("PATCH", `/dossiers/${numBoris}/recours`, { statut: "Accepté", reponse: "Pièce régularisée, réexamen accordé." })
 check("recours accepté → dossier renvoyé en examen", r.status === 200 && r.data.statut === "En examen" && r.data.recours.statut === "Accepté", r)
@@ -375,6 +395,11 @@ r = await admin("PUT", "/parametres", { ...params, campagne: { ...params.campagn
 check("admin : fermeture du dépôt", r.status === 200 && r.data.campagne.depotOuvert === false, r)
 r = await boris("GET", "/campagne")
 check("l'étudiant voit le dépôt fermé", r.data.depotOuvert === false, r)
+await admin("PUT", "/parametres", params)
+r = await admin("PUT", "/parametres", { ...params, campagne: { ...params.campagne, ageMin: 18, ageMax: 25 } })
+check("admin : modification de la limite d'âge", r.status === 200 && r.data.campagne.ageMin === 18 && r.data.campagne.ageMax === 25, r)
+r = await boris("GET", "/campagne")
+check("l'étudiant voit la limite d'âge", r.data.ageMin === 18 && r.data.ageMax === 25, r)
 await admin("PUT", "/parametres", params)
 r = await admin("POST", "/equipe", { nom: "Nouveau", prenom: "Agent", email: `agent${Date.now()}@dcou.uy1.cm`, role: "GESTIONNAIRE" })
 check("invitation d'un membre avec mot de passe provisoire", r.status === 200 && r.data.motDePasseProvisoire.length >= 10, r)
@@ -504,11 +529,12 @@ r = await admin("GET", "/audit")
 check("journal d'audit alimenté", r.data.length > 15 && r.data.some((a) => a.action === "Chambre attribuée"), r.data?.length)
 
 // ── Documents signés, états des lieux, 2FA, limitation de débit ──
+await admin("PATCH", `/commission/sessions/${sessionCommission}`, { statut: "Clôturée" })
 r = await comm("GET", "/commission/pv")
 check("PV de commission signé", r.status === 200 && r.data.donnees.type === "PV" && !!r.data.signature && r.data.verificationUrl.includes("/verification?code="), r)
 const codePv = r.data.code
 r = await anon("GET", `/verification/${codePv}`)
-check("vérification publique du PV", r.data.valide === true && r.data.type === "PV" && r.data.pv.session.id, r)
+check("vérification publique du PV sans données nominatives", r.data.valide === true && r.data.type === "PV" && !("pv" in r.data), r)
 r = await anon("GET", "/verification/PV-INCONNU-000")
 check("PV inconnu : invalide", r.data.valide === false, r)
 
@@ -517,6 +543,8 @@ const edlEntree = r.data.items.find((x) => x.type === "Entrée")
 check("étudiante : état des lieux d'entrée ouvert", !!edlEntree && edlEntree.chambre, r.data?.items?.length)
 r = await concB("PATCH", `/etats-des-lieux/${edlEntree.id}`, { action: "signer" })
 check("concierge d'un autre bâtiment refusé (403)", r.status === 403, r)
+r = await concA("POST", "/etats-des-lieux", { dossier: edlEntree.dossier, type: "Entrée", elements: edlEntree.elements, observations: "Constat d’entrée" })
+check("le concierge complète le constat avant signature", r.status === 200 && r.data.statut === "En attente de signature", r)
 r = await aline("PATCH", `/etats-des-lieux/${edlEntree.id}`, { action: "signer" })
 check("signature de l'étudiante", !!r.data.signeEtudiantLe, r)
 r = await concA("PATCH", `/etats-des-lieux/${edlEntree.id}`, { action: "signer" })
@@ -582,9 +610,12 @@ r = await admin("GET", "/pilotage/audit?module=paiement")
 check("pilotage : audit filtrable", r.status === 200 && Array.isArray(r.data.items), r)
 
 // ── Services P2 ──
-r = await admin("POST", "/p2/documents", { dossier: numAline, nom: "Attestation test", type: "Attestation" })
+const fichierCoffre = (await upload(admin)).data.id
+r = await admin("POST", "/p2/documents", { dossier: numAline, nom: "Attestation test", type: "Attestation", fileId: fichierCoffre })
 check("P2 : document déposé au coffre", r.status === 200 && r.data.statut === "Brouillon", r)
 const documentId = r.data.id
+r = await aline("GET", `/files/${fichierCoffre}`)
+check("P2 : la destinataire peut télécharger le document", r.status === 200, r.status)
 r = await aline("POST", `/p2/documents/${documentId}/signer`)
 check("P2 : document signé par l'étudiante", r.status === 200 && r.data.statut === "Signé" && !!r.data.signature, r)
 r = await concA("GET", "/p2/front-desk")
@@ -620,7 +651,7 @@ for (let i = 0; i < 5; i++) await anon("POST", "/auth/login", { identifiant: "li
 r = await anon("POST", "/auth/login", { identifiant: "limite-e2e@test.local", motDePasse: "mauvais" })
 check("limitation de débit persistante (429)", r.status === 429, r.status)
 const dbLimite = new DatabaseSync(path.join(DATA_DIR, "dcou.db"))
-dbLimite.prepare("DELETE FROM rate_limits WHERE cle = ?").run("login:limite-e2e@test.local")
+dbLimite.prepare("DELETE FROM rate_limits WHERE cle = ?").run("login:identifiant:limite-e2e@test.local")
 dbLimite.close()
 
 // ── CSRF, déconnexion ──

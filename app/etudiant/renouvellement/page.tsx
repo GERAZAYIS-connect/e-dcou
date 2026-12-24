@@ -1,13 +1,15 @@
 "use client"
 
+import { useI18n } from "@/lib/i18n/client"
+
 import { useState } from "react"
 import Link from "next/link"
 import { MobileTopBar } from "@/components/mobile-frame"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import { useRenouvellements, useSession } from "@/lib/client/stores"
-import { errorMessage } from "@/lib/client/api"
 import { EmptyState } from "@/components/shared/empty-state"
+import { dateEtudiant, erreurEtudiant } from "../presentation"
 import {
   RefreshCw,
   CheckCircle2,
@@ -24,37 +26,38 @@ import {
   Info,
 } from "lucide-react"
 
-const statutStyles: Record<string, { badge: string; icon: React.ElementType; label: string }> = {
+const statutStyles: Record<string, { badge: string; icon: React.ElementType; label: [string, string] }> = {
   Validé: {
     badge: "bg-primary text-primary-foreground",
     icon: CheckCircle2,
-    label: "Votre renouvellement est validé !",
+    label: ["Votre renouvellement est validé !", "Your renewal is approved!"],
   },
   "En attente": {
     badge: "bg-secondary text-secondary-foreground",
     icon: Clock,
-    label: "Demande envoyée — en attente de validation",
+    label: ["Demande envoyée — en attente de validation", "Application submitted — awaiting approval"],
   },
   Refusé: {
     badge: "bg-destructive/10 text-destructive",
     icon: XCircle,
-    label: "Renouvellement refusé",
+    label: ["Renouvellement refusé", "Renewal rejected"],
   },
   Libéré: {
     badge: "bg-secondary text-secondary-foreground",
     icon: Building2,
-    label: "Chambre libérée",
+    label: ["Chambre libérée", "Room vacated"],
   },
   "Non répondu": {
     badge: "bg-destructive/10 text-destructive",
     icon: AlertTriangle,
-    label: "Action requise : confirmez votre renouvellement",
+    label: ["Action requise : confirmez votre renouvellement", "Action required: confirm your renewal"],
   },
 }
 
 type EtapeForm = "apercu" | "formulaire" | "traitement" | "succes"
 
 export default function EtudiantRenouvellementPage() {
+  const { t, s, locale, intl } = useI18n()
   const { user } = useSession()
   const { mien, periode, dateLimite, loaded, confirmer } = useRenouvellements()
 
@@ -69,16 +72,16 @@ export default function EtudiantRenouvellementPage() {
   if (!mien) {
     return (
       <div className="min-h-dvh bg-background pb-12">
-        <MobileTopBar title="Renouvellement" />
+        <MobileTopBar title={t("Renouvellement", "Renewal")} />
         <main className="mx-auto w-full max-w-3xl lg:px-8 px-4 py-8">
           {loaded ? (
             <EmptyState
               icon={RefreshCw}
-              title="Renouvellement non disponible"
-              description="Le renouvellement est réservé aux résidents disposant d'une chambre attribuée."
+              title={t("Renouvellement non disponible", "Renewal unavailable")}
+              description={t("Le renouvellement est réservé aux résidents disposant d'une chambre attribuée.", "Only residents who have been assigned a room can renew.")}
             />
           ) : (
-            <p className="py-16 text-center text-sm text-muted-foreground">Chargement…</p>
+            <p className="py-16 text-center text-sm text-muted-foreground">{t("Chargement…", "Loading…")}</p>
           )}
         </main>
       </div>
@@ -106,7 +109,7 @@ export default function EtudiantRenouvellementPage() {
       setResultat(reponse.statut)
       setEtapeForm("succes")
     } catch (e) {
-      setErreur(errorMessage(e))
+      setErreur(erreurEtudiant(e, t))
       setEtapeForm("formulaire")
     }
   }
@@ -116,34 +119,34 @@ export default function EtudiantRenouvellementPage() {
     const valide = resultat === "Validé"
     return (
       <div className="min-h-dvh bg-background pb-12">
-        <MobileTopBar title={valide ? "Renouvellement validé" : "Demande envoyée"} />
+        <MobileTopBar title={valide ? t("Renouvellement validé", "Renewal approved") : t("Demande envoyée", "Application submitted")} />
         <main className="mx-auto flex max-w-md flex-col items-center gap-6 px-4 py-12 text-center">
           <div className="flex h-24 w-24 items-center justify-center rounded-full bg-primary shadow-lg">
             <RefreshCw className="h-12 w-12 text-primary-foreground" strokeWidth={1.75} />
           </div>
           <div className="flex flex-col gap-2">
             <h2 className="text-2xl font-semibold tracking-tight">
-              {valide ? "Renouvellement validé !" : "Demande de renouvellement envoyée"}
+              {valide ? t("Renouvellement validé !", "Renewal approved!") : t("Demande de renouvellement envoyée", "Renewal application submitted")}
             </h2>
             <p className="text-sm text-muted-foreground">
               {valide
-                ? `Votre chambre ${r.chambre} est reconduite pour ${r.prochainePeriode}.`
-                : `Votre demande pour ${r.prochainePeriode} a été enregistrée. Elle sera examinée par la DCOU.`}
+                ? t(`Votre chambre ${r.chambre} est reconduite pour ${r.prochainePeriode}.`, `Your allocation for room ${r.chambre} has been renewed for ${r.prochainePeriode}.`)
+                : t(`Votre demande pour ${r.prochainePeriode} a été enregistrée. Elle sera examinée par la DCOU.`, `Your application for ${r.prochainePeriode} has been submitted. The DCOU will review it.`)}
             </p>
           </div>
 
           <div className="w-full rounded-3xl border border-border bg-card p-5 text-left">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Récapitulatif
+              {t("Récapitulatif", "Summary")}
             </p>
             <Separator className="my-3" />
             <div className="flex flex-col gap-3">
               {[
-                ["Étudiant", `${student.prenom} ${student.nom}`],
-                ["Chambre", r.chambre],
-                ["Cité", r.cite],
-                ["Période", r.prochainePeriode],
-                ["Statut", resultat ?? r.statut],
+                [t("Étudiant", "Student"), `${student.prenom} ${student.nom}`],
+                [t("Chambre", "Room"), r.chambre],
+                [t("Cité", "University residence"), r.cite],
+                [t("Période", "Period"), r.prochainePeriode],
+                [t("Statut", "Status"), s(resultat ?? r.statut)],
               ].map(([label, val]) => (
                 <div key={label} className="flex items-center justify-between text-sm">
                   <span className="text-muted-foreground">{label}</span>
@@ -157,8 +160,8 @@ export default function EtudiantRenouvellementPage() {
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" strokeWidth={2} />
             <p className="text-xs text-muted-foreground">
               {valide
-                ? "Une notification SMS et email vous confirme la reconduction de votre chambre."
-                : "Une notification SMS et email vous sera envoyée dès la décision de la DCOU. Si votre dossier est complet et votre solde nul, la validation est automatique sous 48 h."}
+                ? t("Une notification SMS et email vous confirme la reconduction de votre chambre.", "You'll receive confirmation by text message and email that your room has been renewed.")
+                : t("Une notification SMS et email vous sera envoyée dès la décision de la DCOU. Si votre dossier est complet et votre solde nul, la validation est automatique sous 48 h.", "You'll receive a text message and email when the DCOU makes a decision. If your application is complete and you owe no rent, it will be approved automatically within 48 hours.")}
             </p>
           </div>
 
@@ -167,13 +170,13 @@ export default function EtudiantRenouvellementPage() {
               href="/etudiant/dossier"
               className="flex w-full items-center justify-center gap-2 rounded-full border border-border bg-secondary py-3 text-sm font-medium transition-colors hover:bg-accent"
             >
-              Voir mon dossier
+              {t("Voir mon dossier", "View my application")}
             </Link>
             <Link
               href="/etudiant"
               className="flex w-full items-center justify-center gap-2 rounded-full bg-primary py-3 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
             >
-              Retour à mon espace
+              {t("Retour à mon espace", "Back to the student area")}
               <ArrowRight className="h-4 w-4" strokeWidth={2} />
             </Link>
           </div>
@@ -186,21 +189,21 @@ export default function EtudiantRenouvellementPage() {
   if (etapeForm === "traitement") {
     return (
       <div className="min-h-dvh bg-background pb-12">
-        <MobileTopBar title="Validation en cours" />
+        <MobileTopBar title={t("Validation en cours", "Checking eligibility")} />
         <main className="mx-auto flex max-w-md flex-col items-center gap-6 px-4 py-20 text-center">
           <div className="relative flex h-24 w-24 items-center justify-center rounded-full border-4 border-primary/20">
             <div className="absolute inset-0 animate-spin rounded-full border-4 border-transparent border-t-primary" />
             <Shield className="h-10 w-10 text-primary" strokeWidth={1.5} />
           </div>
           <div className="flex flex-col gap-2">
-            <h2 className="text-xl font-semibold tracking-tight">Vérification automatique</h2>
+            <h2 className="text-xl font-semibold tracking-tight">{t("Vérification automatique", "Automatic checks")}</h2>
             <p className="text-sm text-muted-foreground">
-              La plateforme vérifie votre réinscription UY1 et votre solde de loyer…
+              {t("La plateforme vérifie votre réinscription UY1 et votre solde de loyer…", "Checking your UY1 re-enrolment and rent balance…")}
             </p>
           </div>
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={2} />
-            Connexion avec les systèmes DCOU…
+            {t("Connexion avec les systèmes DCOU…", "Connecting to DCOU systems…")}
           </div>
         </main>
       </div>
@@ -211,20 +214,20 @@ export default function EtudiantRenouvellementPage() {
   if (etapeForm === "formulaire") {
     return (
       <div className="min-h-dvh bg-background pb-12">
-        <MobileTopBar title="Confirmer le renouvellement" />
+        <MobileTopBar title={t("Confirmer le renouvellement", "Confirm renewal")} />
         <main className="mx-auto flex max-w-md flex-col gap-5 px-4 py-5">
           <button
             onClick={() => setEtapeForm("apercu")}
             className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
             <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
-            Retour
+            {t("Retour", "Back")}
           </button>
 
           {/* Informations pré-remplies */}
           <section className="rounded-3xl bg-primary p-5 text-primary-foreground">
             <span className="text-xs font-medium uppercase tracking-wider opacity-70">
-              Données pré-remplies · {r.prochainePeriode}
+              {t("Données pré-remplies · ", "Pre-filled details · ")}{r.prochainePeriode}
             </span>
             <p className="mt-3 text-xl font-semibold tracking-tight">
               {student.prenom} {student.nom}
@@ -233,15 +236,15 @@ export default function EtudiantRenouvellementPage() {
             <Separator className="my-3 bg-primary-foreground/20" />
             <div className="flex flex-col gap-1.5 text-sm">
               <div className="flex justify-between">
-                <span className="opacity-60">Chambre actuelle</span>
+                <span className="opacity-60">{t("Chambre actuelle", "Current room")}</span>
                 <span className="font-medium">{r.chambre}</span>
               </div>
               <div className="flex justify-between">
-                <span className="opacity-60">Cité</span>
+                <span className="opacity-60">{t("Cité", "University residence")}</span>
                 <span className="font-medium">{r.cite}</span>
               </div>
               <div className="flex justify-between">
-                <span className="opacity-60">Période</span>
+                <span className="opacity-60">{t("Période", "Period")}</span>
                 <span className="font-medium">{r.prochainePeriode}</span>
               </div>
             </div>
@@ -250,10 +253,10 @@ export default function EtudiantRenouvellementPage() {
           {/* Préférence chambre */}
           <section className="flex flex-col gap-3 rounded-3xl border border-border bg-card p-5">
             <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-              Souhait pour {r.prochainePeriode}
+              {t("Souhait pour ", "Preference for ")}{r.prochainePeriode}
             </h2>
             <p className="text-sm text-muted-foreground">
-              Voulez-vous conserver la même chambre ({r.chambre}) ?
+              {t("Voulez-vous conserver la même chambre (", "Would you like to keep the same room (")}{r.chambre}) ?
             </p>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <button
@@ -266,7 +269,7 @@ export default function EtudiantRenouvellementPage() {
                 }`}
               >
                 <CheckCircle2 className="h-4 w-4" strokeWidth={2} />
-                Oui, conserver
+                {t("Oui, conserver", "Yes, keep it")}
               </button>
               <button
                 id="btn-autre-chambre"
@@ -278,7 +281,7 @@ export default function EtudiantRenouvellementPage() {
                 }`}
               >
                 <RefreshCw className="h-4 w-4" strokeWidth={2} />
-                Autre chambre
+                {t("Autre chambre", "Different room")}
               </button>
             </div>
           </section>
@@ -286,29 +289,29 @@ export default function EtudiantRenouvellementPage() {
           {/* Checklist de conformité */}
           <section className="flex flex-col gap-3 rounded-3xl border border-border bg-card p-5">
             <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-              Déclarations de conformité
+              {t("Déclarations de conformité", "Eligibility declarations")}
             </h2>
             <p className="text-xs text-muted-foreground">
-              Cochez les cases pour attester de votre situation :
+              {t("Cochez les cases pour attester de votre situation :", "Tick the boxes to confirm:")}
             </p>
             <div className="flex flex-col gap-3">
               {[
                 {
                   id: "reinscription",
-                  label: "Je suis réinscrit(e) à l'Université de Yaoundé I pour {période}.",
+                  label: t("Je suis réinscrit(e) à l'Université de Yaoundé I pour {période}.", "I have re-enrolled at the University of Yaoundé I for {période}."),
                   checked: checkReinscription,
                   setter: setCheckReinscription,
                 },
                 {
                   id: "solde",
-                  label: "Je n'ai aucune dette de loyer en cours auprès de la DCOU.",
+                  label: t("Je n'ai aucune dette de loyer en cours auprès de la DCOU.", "I have no outstanding rent owed to the DCOU."),
                   checked: checkSolde,
                   setter: setCheckSolde,
                 },
                 {
                   id: "infos",
                   label:
-                    "Les informations pré-remplies ci-dessus sont exactes et à jour.",
+                    t("Les informations pré-remplies ci-dessus sont exactes et à jour.", "The pre-filled details above are accurate and up to date."),
                   checked: checkInfos,
                   setter: setCheckInfos,
                 },
@@ -348,13 +351,12 @@ export default function EtudiantRenouvellementPage() {
               <div className="flex flex-col gap-1">
                 {r.detteLoyer && (
                   <p className="text-xs text-destructive">
-                    ⚠️ Un solde de loyer est en attente de règlement. Régularisez avant de
-                    soumettre.
+                    {t("⚠️ Un solde de loyer est en attente de règlement. Régularisez avant de soumettre.", "⚠️ You have an outstanding rent balance. Pay it before submitting.")}
                   </p>
                 )}
                 {!r.reinscrit && (
                   <p className="text-xs text-destructive">
-                    ⚠️ Votre réinscription UY1 n&apos;est pas encore confirmée dans le système.
+                    {t("⚠️ Votre réinscription UY1 n'est pas encore confirmée dans le système.", "⚠️ Your UY1 re-enrolment has not yet been confirmed.")}
                   </p>
                 )}
               </div>
@@ -375,7 +377,7 @@ export default function EtudiantRenouvellementPage() {
             }`}
           >
             <RefreshCw className="h-4 w-4" strokeWidth={2} />
-            {canSubmit ? "Confirmer mon renouvellement" : "Complétez toutes les cases"}
+            {canSubmit ? t("Confirmer mon renouvellement", "Confirm my renewal") : t("Complétez toutes les cases", "Tick all the boxes")}
           </button>
         </main>
       </div>
@@ -384,15 +386,15 @@ export default function EtudiantRenouvellementPage() {
 
   /* ── Aperçu initial ── */
   const etapesProcessus = [
-    { label: "Notification envoyée", done: true, date: "01 oct." },
-    { label: "Formulaire complété", done: false, date: "—" },
-    { label: "Validation automatique", done: false, date: "—" },
-    { label: "Confirmation définitive", done: false, date: "—" },
+    { label: t("Notification envoyée", "Notification sent"), done: true, date: t("01 oct.", "1 Oct") },
+    { label: t("Formulaire complété", "Form completed"), done: false, date: "—" },
+    { label: t("Validation automatique", "Automatic approval"), done: false, date: "—" },
+    { label: t("Confirmation définitive", "Final confirmation"), done: false, date: "—" },
   ]
 
   return (
     <div className="min-h-dvh bg-background pb-12">
-      <MobileTopBar title="Renouvellement" />
+      <MobileTopBar title={t("Renouvellement", "Renewal")} />
 
       <main className="mx-auto flex max-w-md flex-col gap-5 px-4 py-5">
         <Link
@@ -400,24 +402,24 @@ export default function EtudiantRenouvellementPage() {
           className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
         >
           <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
-          Espace étudiant
+          {t("Espace étudiant", "Student area")}
         </Link>
 
         {/* Carte statut */}
         <section className="rounded-3xl bg-primary p-5 text-primary-foreground">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium uppercase tracking-wider opacity-70">
-              Renouvellement {r.prochainePeriode}
+              {t("Renouvellement ", "Renewal ")}{r.prochainePeriode}
             </span>
             <Badge className="border-0 bg-primary-foreground/15 text-primary-foreground hover:bg-primary-foreground/15">
-              {r.statut}
+              {s(r.statut)}
             </Badge>
           </div>
           <div className="mt-4 flex items-center gap-3">
             <Icon className="h-8 w-8 opacity-90" strokeWidth={1.5} />
-            <p className="text-lg font-semibold leading-snug">{config.label}</p>
+            <p className="text-lg font-semibold leading-snug">{t(...config.label)}</p>
           </div>
-          <p className="mt-3 text-sm opacity-70">Échéance : {r.dateLimit}</p>
+          <p className="mt-3 text-sm opacity-70">{t("Échéance : ", "Deadline: ")}{dateEtudiant(r.dateLimit, locale, intl)}</p>
         </section>
 
         {/* Chambre actuelle */}
@@ -425,7 +427,7 @@ export default function EtudiantRenouvellementPage() {
           <div className="flex items-center gap-2">
             <Building2 className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
             <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-              Chambre à renouveler
+              {t("Chambre à renouveler", "Room to renew")}
             </h2>
           </div>
           <p className="mt-3 text-2xl font-semibold tracking-tight">{r.chambre}</p>
@@ -433,15 +435,15 @@ export default function EtudiantRenouvellementPage() {
           <Separator className="my-4" />
           <div className="flex flex-col gap-2 text-sm">
             <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">Dette de loyer</span>
+              <span className="text-muted-foreground">{t("Dette de loyer", "Rent arrears")}</span>
               <span className={`font-medium ${r.detteLoyer ? "text-destructive" : ""}`}>
-                {r.detteLoyer ? "Oui — solde à régulariser" : "Aucune"}
+                {r.detteLoyer ? t("Oui — solde à régulariser", "Yes — outstanding balance") : t("Aucune", "None")}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">Réinscription UY1</span>
+              <span className="text-muted-foreground">{t("Réinscription UY1", "UY1 re-enrolment")}</span>
               <span className={`font-medium ${!r.reinscrit ? "text-destructive" : ""}`}>
-                {r.reinscrit ? "Confirmée" : "Non confirmée"}
+                {r.reinscrit ? t("Confirmée", "Confirmed") : t("Non confirmée", "Not confirmed")}
               </span>
             </div>
           </div>
@@ -450,7 +452,7 @@ export default function EtudiantRenouvellementPage() {
         {/* Suivi étapes */}
         <section className="rounded-3xl border border-border bg-card p-5">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-            Étapes du renouvellement
+            {t("Étapes du renouvellement", "Renewal steps")}
           </h2>
           <ol className="mt-4 flex flex-col">
             {etapesProcessus.map((e, i) => {
@@ -495,10 +497,9 @@ export default function EtudiantRenouvellementPage() {
         <section className="flex items-start gap-3 rounded-3xl border border-border bg-card p-5">
           <FileText className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
           <div className="flex flex-col gap-1">
-            <p className="text-sm font-medium">Documents pré-remplis</p>
+            <p className="text-sm font-medium">{t("Documents pré-remplis", "Pre-filled documents")}</p>
             <p className="text-xs text-muted-foreground">
-              Vos informations personnelles sont déjà connues de la plateforme. Aucun document
-              supplémentaire n&apos;est requis pour le renouvellement si votre dossier est à jour.
+              {t("Vos informations personnelles sont déjà connues de la plateforme. Aucun document supplémentaire n'est requis pour le renouvellement si votre dossier est à jour.", "We already have your personal details. You don't need additional documents to renew if your application is up to date.")}
             </p>
           </div>
         </section>
@@ -511,7 +512,7 @@ export default function EtudiantRenouvellementPage() {
             className="flex w-full items-center justify-center gap-2 rounded-full bg-primary py-3.5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
           >
             <RefreshCw className="h-4 w-4" strokeWidth={2} />
-            Commencer le renouvellement
+            {t("Commencer le renouvellement", "Start renewal")}
             <ChevronRight className="h-4 w-4" strokeWidth={2} />
           </button>
         )}
@@ -520,7 +521,7 @@ export default function EtudiantRenouvellementPage() {
           href="/etudiant"
           className="flex w-full items-center justify-between rounded-2xl bg-secondary px-4 py-3 text-sm font-medium transition-colors hover:bg-accent"
         >
-          Retour à mon espace
+          {t("Retour à mon espace", "Back to the student area")}
           <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
         </Link>
       </main>

@@ -1,5 +1,7 @@
-import { ReactNode } from "react"
+"use client"
+
 import { ArrowUpRight, ArrowDownRight, Minus, type LucideIcon } from "lucide-react"
+import { useI18n } from "@/lib/i18n/client"
 
 export interface StatKpiProps {
   label: string
@@ -24,6 +26,7 @@ export function StatKpiCard({
   onClick,
   className = "",
 }: StatKpiProps) {
+  const { intl } = useI18n()
   const isClickable = !!onClick
 
   return (
@@ -45,7 +48,7 @@ export function StatKpiCard({
       <div className="mt-3">
         <div className="flex items-baseline gap-1.5">
           <span className="text-2xl font-semibold tracking-tight lg:text-3xl">
-            {typeof valeur === "number" ? valeur.toLocaleString("fr-FR") : valeur}
+            {typeof valeur === "number" ? valeur.toLocaleString(intl) : valeur}
           </span>
           {unite && <span className="text-xs font-normal text-muted-foreground">{unite}</span>}
         </div>

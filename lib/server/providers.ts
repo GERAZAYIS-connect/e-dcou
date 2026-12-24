@@ -1,11 +1,11 @@
-// Fournisseurs externes : Mobile Money, SMS/email, OCR.
+// Fournisseurs externes : Mobile Money, SMS/email.
 //
 // Seul le pilote de simulation est fourni. Chaque interface correspond à ce qu'un vrai
-// pilote (MTN MoMo Collections, Orange Money WebPay, Africa's Talking, Resend, Cloud Vision…)
+// pilote (MTN MoMo Collections, Orange Money WebPay, Africa's Talking, Resend…)
 // devra implémenter ; le reste de l'application n'a pas à changer.
 
 import crypto from "node:crypto"
-import type { OcrExtraction, PaymentMethod, PaymentStatus } from "../types"
+import type { PaymentMethod, PaymentStatus } from "../types"
 
 export interface PaymentRequest {
   ref: string
@@ -26,6 +26,7 @@ const simulation: PaymentProvider = {
     const providerRef = `SIM-${crypto.randomBytes(6).toString("hex")}`
     // Un versement au guichet doit être contrôlé par l'agent comptable.
     if (p.moyen === "banque") return { statut: "En cours", providerRef }
+    if (!simulationPaiementAutorisee()) throw new Error("Connecteur de paiement non configuré.")
     // Numéro de test pour reproduire un refus de l'opérateur.
     if (p.telephone.endsWith("0000")) return { statut: "Échoué", providerRef, motif: "Solde insuffisant" }
     return { statut: "Confirmé", providerRef }
@@ -33,6 +34,7 @@ const simulation: PaymentProvider = {
 }
 
 export const paymentProvider: PaymentProvider = simulation
+export const simulationPaiementAutorisee = () => process.env.NODE_ENV !== "production"
 
 const WEBHOOK_TOLERANCE_SECONDS = 300
 
@@ -71,9 +73,4 @@ export interface Message {
 export function sendMessage(m: Message) {
   if (process.env.NODE_ENV !== "production")
     console.info(`[message:${m.canal}] → ${m.telephone ?? m.email ?? "?"} : ${m.sujet}`)
-}
-
-/** Lecture automatique de la fiche d'information. Aucun moteur OCR n'est configuré : retourne null. */
-export async function extractFiche(_donnees: Buffer): Promise<OcrExtraction | null> {
-  return null
 }

@@ -64,12 +64,16 @@ export interface SessionUser {
   email: string
   matricule?: string
   telephone?: string
+  /** Date de naissance renseignée à l'inscription, au format AAAA-MM-JJ. */
+  dateNaissance?: string
   faculte?: string
   niveau?: string
   /** Code du bâtiment dont un concierge a la charge. */
   batiment?: string
   /** Double authentification TOTP activée. */
   deuxFacteurs?: boolean
+  /** Le personnel en production doit terminer l'inscription TOTP avant d'accéder à l'espace DCOU. */
+  enrolementMfaRequis?: boolean
   initiales: string
 }
 
@@ -241,10 +245,16 @@ export interface CampagneInfo {
   etablissements: string[]
   /** L'administrateur choisit d'afficher ou non la maquette 3D du campus. */
   maquette3d: boolean
+  validationOcr: boolean
+  paiementMomo: boolean
   annee: string
   depotOuvert: boolean
   dateDebut: string
   dateFin: string
+  /** Âge minimum révolu pour demander une chambre en cité. */
+  ageMin: number
+  /** Âge maximum révolu pour demander une chambre en cité. */
+  ageMax: number
   tarifs: { Commune: number; Individuelle: number }
   cites: { nom: string; batiments: string[]; places: number }[]
 }
@@ -375,15 +385,8 @@ export interface RecuVerification {
   verificationUrl?: string
   signeLe?: string
   recuNumero?: string
-  ref?: string
-  nom?: string
-  matricule?: string
   montant?: number
-  moyen?: string
   date?: string
-  chambre?: string
-  statut?: PaymentStatus
-  pv?: PvDonnees
 }
 
 // ── Commission ──────────────────────────────────────────────
@@ -643,6 +646,8 @@ export interface Parametres {
     dateDebut: string
     dateFin: string
     echeancePaiement: string
+    ageMin: number
+    ageMax: number
   }
   tarifs: { Commune: number; Individuelle: number }
   options: { paiementMomo: boolean; validationOcr: boolean; notificationsSms: boolean; maquette3d: boolean }

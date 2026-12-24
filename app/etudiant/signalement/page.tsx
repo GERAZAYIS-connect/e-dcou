@@ -1,5 +1,7 @@
 "use client"
 
+import { useI18n } from "@/lib/i18n/client"
+
 import { useState } from "react"
 import { MobileTopBar } from "@/components/mobile-frame"
 import { FileUploader } from "@/components/shared/file-uploader"
@@ -8,13 +10,15 @@ import { ActionNotification } from "@/components/shared/action-notification"
 import { useInfra } from "@/lib/client/stores"
 import { useDossiersStore } from "@/lib/dossier-store"
 import { ReserveResidents } from "@/components/shared/reserve-residents"
-import { errorMessage, uploadFile } from "@/lib/client/api"
+import { uploadFile } from "@/lib/client/api"
 import { Loader2, Send, Wrench } from "lucide-react"
+import { dateEtudiant, erreurEtudiant, libelleEtudiant } from "../presentation"
 
 const inputClass =
   "w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none transition-colors focus:border-primary"
 
 export default function SignalementPage() {
+  const { t, s, locale, intl } = useI18n()
   const { tickets, signaler } = useInfra()
   const { dossiers, isLoaded } = useDossiersStore()
   const chambre = dossiers.find((d) => d.chambre)?.chambre
@@ -36,18 +40,18 @@ export default function SignalementPage() {
       setTitre("")
       setDescription("")
       setPhoto(null)
-      setRetour({ type: "success", message: "Signalement transmis au service technique." })
+      setRetour({ type: "success", message: t("Signalement transmis au service technique.", "Report sent to the maintenance team.") })
     } catch (err) {
-      setRetour({ type: "error", message: errorMessage(err) })
+      setRetour({ type: "error", message: erreurEtudiant(err, t) })
     }
     setEnvoi(false)
   }
 
-  if (isLoaded && !chambre) return <ReserveResidents titre="Signaler une panne" quoi="Le signalement de panne" />
+  if (isLoaded && !chambre) return <ReserveResidents titre={t("Signaler une panne", "Report a maintenance issue")} quoi={t("Le signalement de panne", "Maintenance reporting")} />
 
   return (
     <div className="min-h-dvh bg-background pb-12">
-      <MobileTopBar title="Signaler une panne" />
+      <MobileTopBar title={t("Signaler une panne", "Report a maintenance issue")} />
 
       <main className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-5 lg:px-8 lg:py-8">
         <form onSubmit={envoyer} className="flex flex-col gap-4 rounded-3xl border border-border bg-card p-5">
@@ -56,22 +60,22 @@ export default function SignalementPage() {
               <Wrench className="h-5 w-5" strokeWidth={1.75} />
             </div>
             <div>
-              <h2 className="font-semibold tracking-tight">Nouveau signalement</h2>
+              <h2 className="font-semibold tracking-tight">{t("Nouveau signalement", "New maintenance report")}</h2>
               <p className="text-xs text-muted-foreground">
                 {chambre
-                  ? `Chambre ${chambre.numero} · Bâtiment ${chambre.batiment} · ${chambre.cite}`
-                  : "Précisez le lieu dans la description."}
+                  ? t(`Chambre ${chambre.numero} · Bâtiment ${chambre.batiment} · ${chambre.cite}`, `Room ${chambre.numero} · Building ${chambre.batiment} · ${chambre.cite}`)
+                  : t("Précisez le lieu dans la description.", "Include the location in your description.")}
               </p>
             </div>
           </div>
 
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-muted-foreground">Objet *</span>
+            <span className="text-xs font-medium text-muted-foreground">{t("Objet *", "Subject *")}</span>
             <input
               required
               value={titre}
               onChange={(e) => setTitre(e.target.value)}
-              placeholder="Ex : Fuite d'eau dans les sanitaires du niveau 2"
+              placeholder={t("Ex : Fuite d'eau dans les sanitaires du niveau 2", "E.g. Water leak in the second-floor bathroom")}
               className={inputClass}
             />
           </label>
@@ -83,13 +87,13 @@ export default function SignalementPage() {
               rows={4}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Localisation précise, symptômes observés, depuis quand…"
+              placeholder={t("Localisation précise, symptômes observés, depuis quand…", "Exact location, what you noticed and when it started…")}
               className={`${inputClass} resize-none`}
             />
           </label>
 
           <div className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-muted-foreground">Urgence</span>
+            <span className="text-xs font-medium text-muted-foreground">{t("Urgence", "Priority")}</span>
             <div className="flex gap-2">
               {["Normale", "Haute", "Critique"].map((p) => (
                 <button
@@ -105,7 +109,7 @@ export default function SignalementPage() {
                       : "bg-secondary text-muted-foreground hover:bg-accent"
                   }`}
                 >
-                  {p}
+                  {libelleEtudiant(p, t, s)}
                 </button>
               ))}
             </div>
@@ -113,7 +117,7 @@ export default function SignalementPage() {
 
           <FileUploader
             id="photo-panne"
-            label="Photo (facultatif)"
+            label={t("Photo (facultatif)", "Photo (optional)")}
             accept="JPG, PNG"
             fileName={photo?.name}
             onUpload={setPhoto}
@@ -128,27 +132,27 @@ export default function SignalementPage() {
             className="flex items-center justify-center gap-2 rounded-full bg-primary py-3 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
           >
             {envoi ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" strokeWidth={1.75} />}
-            Envoyer le signalement
+            {t("Envoyer le signalement", "Submit report")}
           </button>
         </form>
 
         <section className="flex flex-col gap-3">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-            Mes signalements ({tickets.length})
+            {t("Mes signalements (", "My reports (")}{tickets.length})
           </h2>
           {tickets.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Vous n&apos;avez encore rien signalé.</p>
+            <p className="text-sm text-muted-foreground">{t("Vous n'avez encore rien signalé.", "You haven't reported any issues yet.")}</p>
           ) : (
             <ul className="flex flex-col gap-2">
-              {tickets.map((t) => (
-                <li key={t.id} className="flex flex-col gap-1.5 rounded-2xl border border-border bg-card p-4">
+              {tickets.map((ticket) => (
+                <li key={ticket.id} className="flex flex-col gap-1.5 rounded-2xl border border-border bg-card p-4">
                   <div className="flex items-start justify-between gap-3">
-                    <span className="text-sm font-medium leading-snug">{t.titre}</span>
-                    <StatusBadge status={t.statut} size="sm" />
+                    <span className="text-sm font-medium leading-snug">{ticket.titre}</span>
+                    <StatusBadge status={ticket.statut} size="sm" />
                   </div>
                   <span className="text-xs text-muted-foreground">
-                    {t.id} · {t.dateSignalement} · priorité {t.priorite.toLowerCase()}
-                    {t.assigneA !== "—" ? ` · pris en charge par ${t.assigneA}` : ""}
+                    {ticket.id} · {dateEtudiant(ticket.dateSignalement, locale, intl)}{t(" · priorité ", " · priority ")}{libelleEtudiant(ticket.priorite, t, s).toLowerCase()}
+                    {ticket.assigneA !== "—" ? t(` · pris en charge par ${ticket.assigneA}`, ` · handled by ${ticket.assigneA}`) : ""}
                   </span>
                 </li>
               ))}

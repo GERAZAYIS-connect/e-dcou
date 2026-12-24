@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import * as THREE from "three"
 import { Building2, Sparkles, RotateCw, Layers, Eye, Grid, Compass, ArrowUp, ArrowRight, Box, Maximize2, DoorClosed, BedDouble } from "lucide-react"
+import { useI18n } from "@/lib/i18n/client"
 import { createBuildingG } from "./buildings/building-g"
 import type { BuildingData, Building3DResult } from "./buildings/types"
 import { RoomCanvas3D } from "./room-canvas"
@@ -158,6 +159,7 @@ export function CampusCanvas3D({
   initialMode = "isolated",
   registre,
 }: CampusCanvas3DProps) {
+  const { t } = useI18n()
   // Le registre peut contenir des bâtiments créés après le catalogue initial :
   // ils rejoignent la maquette au lieu d'être ignorés.
   const buildings = useMemo(() => {
@@ -508,6 +510,16 @@ export function CampusCanvas3D({
 
   const active = reel(selectedBuilding || defaultBuildings[0])
   const survole = hoveredBuilding && reel(hoveredBuilding)
+  const nomBatiment = (b: BuildingData) => b.name === `Bâtiment ${b.code}` ? t(b.name, `Building ${b.code}`) : b.name
+  const nomCite = (cite: string) => {
+    switch (cite) {
+      case "Ancienne Cité Universitaire": return t(cite, "Old University Residence")
+      case "Nouvelle Cité Universitaire": return t(cite, "New University Residence")
+      case "Cité universitaire": return t(cite, "University residence")
+      default: return cite
+    }
+  }
+  const niveaux = (nombre: number) => t(`${nombre} ${nombre === 1 ? "niveau" : "niveaux"}`, `${nombre} ${nombre === 1 ? "floor" : "floors"}`)
 
   return (
     <div className={`relative overflow-hidden rounded-3xl border border-border bg-card p-5 ${className}`}>
@@ -520,13 +532,13 @@ export function CampusCanvas3D({
           <div>
             <h3 className="text-sm font-semibold tracking-tight">
               {viewMode === "isolated"
-                ? `Structure Détaillée : ${active.name}`
-                : "Cartographie Globale du Campus UY1"}
+                ? t(`Structure détaillée : ${nomBatiment(active)}`, `Detailed structure: ${nomBatiment(active)}`)
+                : t("Cartographie globale du campus UY1", "UY1 campus map")}
             </h3>
             <p className="text-xs text-muted-foreground">
               {viewMode === "isolated"
-                ? `Modèle 3D agrandi · Forme '${active.code}' à ${active.levels} niveaux`
-                : "Vue d'ensemble des cités et bâtiments"}
+                ? t(`Modèle 3D agrandi · Forme « ${active.code} » à ${niveaux(active.levels)}`, `Enlarged 3D model · Shape '${active.code}', ${niveaux(active.levels)}`)
+                : t("Vue d'ensemble des cités et bâtiments", "Overview of the residences and buildings")}
             </p>
           </div>
         </div>
@@ -536,17 +548,17 @@ export function CampusCanvas3D({
           <button
             onClick={() => setViewMode(viewMode === "isolated" ? "all" : "isolated")}
             className="flex items-center gap-1.5 rounded-full border border-border bg-secondary/60 px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-secondary"
-            title="Basculer entre vue isolée et vue d'ensemble"
+            title={t("Basculer entre vue isolée et vue d'ensemble", "Switch between the building and campus views")}
           >
             {viewMode === "isolated" ? (
               <>
                 <Grid className="h-3.5 w-3.5" />
-                <span>Vue Campus</span>
+                <span>{t("Vue Campus", "Campus view")}</span>
               </>
             ) : (
               <>
                 <Eye className="h-3.5 w-3.5" />
-                <span>Isoler bâtiment</span>
+                <span>{t("Isoler bâtiment", "Isolate building")}</span>
               </>
             )}
           </button>
@@ -558,10 +570,10 @@ export function CampusCanvas3D({
                 ? "bg-secondary text-foreground border-border"
                 : "bg-card text-muted-foreground border-border hover:bg-accent"
             }`}
-            title="Activer/Désactiver la rotation"
+            title={t("Activer/désactiver la rotation", "Toggle rotation")}
           >
             <RotateCw className={`h-3.5 w-3.5 ${isRotating ? "animate-spin" : ""}`} style={{ animationDuration: "14s" }} />
-            <span>{isRotating ? "Rotation auto" : "Fixe"}</span>
+            <span>{isRotating ? t("Rotation auto", "Auto-rotate") : t("Fixe", "Static")}</span>
           </button>
         </div>
       </div>
@@ -576,7 +588,7 @@ export function CampusCanvas3D({
               : "border border-border bg-secondary/50 text-muted-foreground hover:bg-secondary hover:text-foreground"
           }`}
         >
-          🌐 Vue d&apos;ensemble
+          🌐 {t("Vue d'ensemble", "Overview")}
         </button>
 
         {buildings.map((b) => {
@@ -592,7 +604,7 @@ export function CampusCanvas3D({
               }`}
             >
               <span className="font-bold">{b.code}</span>
-              <span className="opacity-80">· {b.name.replace("Bâtiment ", "")}</span>
+              <span className="opacity-80">· {nomBatiment(b).replace(t("Bâtiment ", "Building "), "")}</span>
             </button>
           )
         })}
@@ -610,7 +622,7 @@ export function CampusCanvas3D({
             }`}
           >
             <Building2 className="h-3.5 w-3.5" />
-            <span>Structure Bâtiment 3D</span>
+            <span>{t("Structure Bâtiment 3D", "3D building model")}</span>
           </button>
 
           <button
@@ -622,9 +634,9 @@ export function CampusCanvas3D({
             }`}
           >
             <BedDouble className="h-3.5 w-3.5" />
-            <span>Chambre Type 4m × 4m</span>
+            <span>{t("Chambre Type 4m × 4m", "Typical 4 m × 4 m room")}</span>
             <span className="rounded-full bg-primary/20 text-primary px-1.5 py-0.2 text-[9px] font-bold">
-              Schéma
+              {t("Schéma", "Plan")}
             </span>
           </button>
         </div>
@@ -641,7 +653,7 @@ export function CampusCanvas3D({
               }`}
             >
               <Box className="h-3 w-3" />
-              <span>Perspective 3D</span>
+              <span>{t("Perspective 3D", "3D perspective")}</span>
             </button>
 
             <button
@@ -653,7 +665,7 @@ export function CampusCanvas3D({
               }`}
             >
               <ArrowUp className="h-3 w-3" />
-              <span>Vue Plan (Haut)</span>
+              <span>{t("Vue Plan (Haut)", "Top view")}</span>
             </button>
 
             <button
@@ -665,7 +677,7 @@ export function CampusCanvas3D({
               }`}
             >
               <ArrowRight className="h-3 w-3" />
-              <span>Vue de côté</span>
+              <span>{t("Vue de côté", "Side view")}</span>
             </button>
 
             <button
@@ -677,7 +689,7 @@ export function CampusCanvas3D({
               }`}
             >
               <Maximize2 className="h-3 w-3" />
-              <span>Vue de face</span>
+              <span>{t("Vue de face", "Front view")}</span>
             </button>
           </div>
         )}
@@ -702,22 +714,22 @@ export function CampusCanvas3D({
             <Sparkles className="h-3 w-3" />
             <span>
               {cameraPreset === "top"
-                ? "Vue planimétrique orthogonale (vue du haut)"
+                ? t("Vue planimétrique orthogonale (vue du haut)", "Orthographic plan (top view)")
                 : cameraPreset === "side"
-                ? "Vue de profil (façade latérale · 3 niveaux)"
-                : `Inspection 360° du ${active.name} · Glisser pour pivoter`}
+                ? t("Vue de profil (façade latérale · 3 niveaux)", "Side profile (side façade · 3 floors)")
+                : t(`Inspection 360° : ${nomBatiment(active)} · Glisser pour pivoter`, `360° view: ${nomBatiment(active)} · Drag to rotate`)}
             </span>
           </div>
 
           {/* Hover details in campus view */}
-          {hoveredBuilding && viewMode === "all" && (
+          {survole && viewMode === "all" && (
             <div className="pointer-events-none absolute top-3 right-3 rounded-2xl border border-border bg-card/90 px-3 py-2 text-xs shadow-lg backdrop-blur-md animate-in fade-in zoom-in-95">
-              <p className="font-semibold">{hoveredBuilding.name}</p>
-              <p className="text-[11px] text-muted-foreground">{hoveredBuilding.cite} · {hoveredBuilding.levels} Niveaux</p>
+              <p className="font-semibold">{nomBatiment(survole)}</p>
+              <p className="text-[11px] text-muted-foreground">{nomCite(survole.cite)} · {niveaux(survole.levels)}</p>
               <div className="mt-1 flex items-center gap-2 text-[11px]">
-                <span className="font-semibold text-primary">{survole?.occupancy}% occupé</span>
+                <span className="font-semibold text-primary">{t(`${survole.occupancy} % occupé`, `${survole.occupancy}% occupied`)}</span>
                 <span>·</span>
-                <span className="text-muted-foreground">{survole?.occupiedBeds}/{survole?.totalBeds} lits</span>
+                <span className="text-muted-foreground">{survole.occupiedBeds}/{survole.totalBeds} {t("lits", "beds")}</span>
               </div>
             </div>
           )}
@@ -734,36 +746,38 @@ export function CampusCanvas3D({
               </div>
               <div className="flex flex-col">
                 <div className="flex items-center gap-2">
-                  <h4 className="text-sm font-semibold">{active.name}</h4>
+                  <h4 className="text-sm font-semibold">{nomBatiment(active)}</h4>
                   <span className="rounded-full bg-secondary px-2.5 py-0.5 text-[10px] font-medium text-foreground border border-border">
                     {active.code === "G"
-                      ? "Forme 'G' 4 côtés + 2 grands arbres"
+                      ? t("Forme 'G' 4 côtés + 2 grands arbres", "'G' shape, 4 sides + 2 large trees")
                       : active.code === "L"
-                      ? "Forme 'L'"
+                      ? t("Forme 'L'", "'L' shape")
                       : active.code === "I"
-                      ? "Ligne droite"
-                      : "Bâtiment standard"}
+                      ? t("Ligne droite", "Straight line")
+                      : t("Bâtiment standard", "Standard building")}
                   </span>
                   <span className="rounded-full bg-primary/10 text-primary px-2.5 py-0.5 text-[10px] font-semibold flex items-center gap-1">
                     <Layers className="h-2.5 w-2.5" />
-                    {active.levels} Niveaux
+                    {niveaux(active.levels)}
                   </span>
                 </div>
                 <span className="text-xs text-muted-foreground mt-0.5">
-                  {active.cite} · Concierge : {active.concierge}
+                  {nomCite(active.cite)} · {t("Concierge :", "Caretaker:")} {active.concierge}
                 </span>
               </div>
             </div>
 
             <div className="flex items-center gap-4 text-xs sm:border-l sm:border-border sm:pl-4">
               <div className="flex flex-col">
-                <span className="text-muted-foreground">Type de chambre</span>
-                <span className="font-medium text-foreground">Chambre {active.type.toLowerCase()}</span>
+                <span className="text-muted-foreground">{t("Type de chambre", "Room type")}</span>
+                <span className="font-medium text-foreground">
+                  {active.type === "Individuelle" ? t("Chambre individuelle", "Single room") : t("Chambre commune", "Shared room")}
+                </span>
               </div>
               <div className="flex flex-col">
-                <span className="text-muted-foreground">Disponibilité</span>
+                <span className="text-muted-foreground">{t("Disponibilité", "Availability")}</span>
                 <span className="font-semibold text-foreground">
-                  {active.totalBeds - active.occupiedBeds} lits libres ({active.occupancy}%)
+                  {t(`${active.totalBeds - active.occupiedBeds} lits libres (${active.occupancy} %)`, `${active.totalBeds - active.occupiedBeds} beds available (${active.occupancy}%)`)}
                 </span>
               </div>
             </div>
@@ -772,16 +786,16 @@ export function CampusCanvas3D({
           {/* Architectural Notes & Level Breakdown */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-border/50 text-[11px]">
             <div className="flex flex-col rounded-xl bg-card p-2.5 border border-border/60">
-              <span className="font-semibold text-foreground">Niveau 0 (RDC)</span>
-              <span className="text-muted-foreground">Entrée avec auvent, bureau concierge, chambres 01 à 20</span>
+              <span className="font-semibold text-foreground">{t("Niveau 0 (RDC)", "Level 0 (ground floor)")}</span>
+              <span className="text-muted-foreground">{t("Entrée avec auvent, bureau concierge, chambres 01 à 20", "Covered entrance, caretaker's office, rooms 01 to 20")}</span>
             </div>
             <div className="flex flex-col rounded-xl bg-card p-2.5 border border-border/60">
-              <span className="font-semibold text-foreground">Niveau 1</span>
-              <span className="text-muted-foreground">Chambres 21 à 40, blocs sanitaires centraux</span>
+              <span className="font-semibold text-foreground">{t("Niveau 1", "Level 1")}</span>
+              <span className="text-muted-foreground">{t("Chambres 21 à 40, blocs sanitaires centraux", "Rooms 21 to 40, central washrooms")}</span>
             </div>
             <div className="flex flex-col rounded-xl bg-card p-2.5 border border-border/60">
-              <span className="font-semibold text-foreground">Niveau 2 (Dernier étage)</span>
-              <span className="text-muted-foreground">Chambres 41 à 60, accès toiture-terrasse</span>
+              <span className="font-semibold text-foreground">{t("Niveau 2 (Dernier étage)", "Level 2 (top floor)")}</span>
+              <span className="text-muted-foreground">{t("Chambres 41 à 60, accès toiture-terrasse", "Rooms 41 to 60, roof terrace access")}</span>
             </div>
           </div>
         </div>

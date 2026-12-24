@@ -1,5 +1,7 @@
 "use client"
 
+import { useI18n } from "@/lib/i18n/client"
+
 import { useEffect, useState } from "react"
 import { Receipt, Copy, Check, Download, ShieldCheck } from "lucide-react"
 import { recuPdf } from "@/lib/client/pdf"
@@ -29,7 +31,7 @@ interface ReceiptCardProps {
 
 export function ReceiptCard({
   reference,
-  title = "Reçu Numérique Officiel",
+  title,
   rows,
   totalAmount,
   remainingAmount,
@@ -38,6 +40,9 @@ export function ReceiptCard({
   show3DSeal = true,
   className = "",
 }: ReceiptCardProps) {
+  const { t, intl, locale } = useI18n()
+  const titre = title ?? t("Reçu Numérique Officiel", "Official digital receipt")
+  const formatNombre = t("fr-FR", intl)
   const [copied, setCopied] = useState(false)
   const [verification, setVerification] = useState<RecuVerification | null>(null)
 
@@ -61,14 +66,14 @@ export function ReceiptCard({
   const telecharger = () =>
     recuPdf({
       reference,
-      titre: title,
+      titre,
       lignes: rows.map((r): [string, string] => [r.label, r.value]),
       montant: totalAmount,
       reste: remainingAmount,
       verification: verification?.verificationUrl
         ? { url: verification.verificationUrl, code: verification.code, signature: verification.signature }
         : undefined,
-    })
+    }, locale)
 
   return (
     <div
@@ -89,10 +94,10 @@ export function ReceiptCard({
           <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
             <span>DCOU · UY1</span>
             <span>·</span>
-            <span>RÉPUBLIQUE DU CAMEROUN</span>
+            <span>{t("RÉPUBLIQUE DU CAMEROUN", "REPUBLIC OF CAMEROON")}</span>
           </div>
-          <h3 className="mt-1 text-base font-semibold tracking-tight">{title}</h3>
-          <p className="font-mono text-xs text-muted-foreground mt-0.5">Réf. {reference}</p>
+          <h3 className="mt-1 text-base font-semibold tracking-tight">{titre}</h3>
+          <p className="font-mono text-xs text-muted-foreground mt-0.5">{t("Réf. ", "Ref. ")}{reference}</p>
         </div>
 
         {show3DSeal ? (
@@ -126,18 +131,18 @@ export function ReceiptCard({
           <Separator className="my-4" />
           <div className="flex items-baseline justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Montant réglé
+              {t("Montant réglé", "Amount paid")}
             </span>
             <span className="text-xl font-bold tracking-tight text-foreground">
-              {totalAmount.toLocaleString("fr-FR")} {currency}
+              {totalAmount.toLocaleString(formatNombre)} {currency}
             </span>
           </div>
 
           {remainingAmount !== undefined && remainingAmount > 0 && (
             <div className="mt-2 rounded-xl bg-secondary/80 px-3 py-2 text-xs flex justify-between text-muted-foreground">
-              <span>Solde restant à régler</span>
+              <span>{t("Solde restant à régler", "Balance due")}</span>
               <span className="font-semibold text-foreground">
-                {remainingAmount.toLocaleString("fr-FR")} {currency}
+                {remainingAmount.toLocaleString(formatNombre)} {currency}
               </span>
             </div>
           )}
@@ -151,11 +156,12 @@ export function ReceiptCard({
           className="flex flex-1 items-center justify-center gap-1.5 rounded-full border border-border bg-secondary py-2.5 text-xs font-medium transition-colors hover:bg-accent"
         >
           {copied ? <Check className="h-3.5 w-3.5 text-primary" /> : <Copy className="h-3.5 w-3.5" />}
-          <span>{copied ? "Référence copiée !" : "Copier réf."}</span>
+          <span>{copied ? t("Référence copiée !", "Reference copied!") : t("Copier réf.", "Copy reference")}</span>
         </button>
 
         <button
           onClick={telecharger}
+          aria-label={t("Télécharger le reçu en PDF", "Download receipt as PDF")}
           className="flex items-center justify-center gap-1.5 rounded-full border border-border bg-card px-4 py-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
           <Download className="h-3.5 w-3.5" />
@@ -167,9 +173,9 @@ export function ReceiptCard({
         <div className="mt-4 flex items-center gap-3 rounded-2xl border border-border bg-secondary/40 p-3">
           <QrCode value={verification.verificationUrl} size={72} className="shrink-0 rounded-lg bg-white p-1" />
           <div className="min-w-0 text-[10px] leading-relaxed text-muted-foreground">
-            <p className="font-semibold text-foreground">Document signé numériquement</p>
+            <p className="font-semibold text-foreground">{t("Document signé numériquement", "Digitally signed document")}</p>
             <p className="mt-0.5 font-mono break-all">{verification.code}</p>
-            <p className="mt-0.5">Scannez le QR code pour vérifier l&apos;authenticité en ligne.</p>
+            <p className="mt-0.5">{t("Scannez le QR code pour vérifier l'authenticité en ligne.", "Scan the QR code to verify authenticity online.")}</p>
           </div>
         </div>
       )}
@@ -177,7 +183,7 @@ export function ReceiptCard({
       {/* Footer Security Watermark */}
       <div className="mt-4 flex items-center gap-1.5 text-[10px] text-muted-foreground/70">
         <ShieldCheck className="h-3.5 w-3.5 text-primary shrink-0" />
-        <span>Document certifié numériquement par la Direction du Centre des Œuvres Universitaires</span>
+        <span>{t("Document certifié numériquement par la Direction du Centre des Œuvres Universitaires", "Digitally certified by the University Student Services Directorate (DCOU)")}</span>
       </div>
     </div>
   )

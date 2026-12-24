@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { useI18n } from "@/lib/i18n/client"
 
 interface AvatarInitialsProps {
   initials: string
@@ -20,6 +21,7 @@ export function AvatarInitials({
   statusIndicator,
   className = "",
 }: AvatarInitialsProps) {
+  const { t } = useI18n()
   // Photo illisible ou hors du périmètre de l'utilisateur : retour aux initiales.
   const [echec, setEchec] = useState<string | null>(null)
   const sizeClasses = {
@@ -44,7 +46,7 @@ export function AvatarInitials({
            
           <img
             src={`/api/files/${photoId}`}
-            alt={name ? `Photo de ${name}` : ""}
+            alt={name ? t(`Photo de ${name}`, `Photo of ${name}`) : ""}
             loading="lazy"
             onError={() => setEchec(photoId)}
             className="h-full w-full object-cover"

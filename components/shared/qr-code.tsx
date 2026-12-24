@@ -2,9 +2,11 @@
 
 import { useEffect, useState } from "react"
 import QRCode from "qrcode"
+import { useI18n } from "@/lib/i18n/client"
 
 /** QR code généré localement dans le navigateur (aucun appel externe). */
 export function QrCode({ value, size = 160, className = "" }: { value: string; size?: number; className?: string }) {
+  const { t } = useI18n()
   const [src, setSrc] = useState<string | null>(null)
 
   useEffect(() => {
@@ -17,6 +19,6 @@ export function QrCode({ value, size = 160, className = "" }: { value: string; s
   }, [value, size])
 
   if (!src) return <div className={`animate-pulse rounded-lg bg-secondary ${className}`} style={{ width: size, height: size }} />
-   
-  return <img src={src} alt={`QR code de vérification : ${value}`} width={size} height={size} className={className} />
+
+  return <img src={src} alt={t(`QR code de vérification : ${value}`, `Verification QR code: ${value}`)} width={size} height={size} className={className} />
 }

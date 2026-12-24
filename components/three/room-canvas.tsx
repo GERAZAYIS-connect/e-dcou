@@ -15,6 +15,7 @@ import {
   Eye,
   Layers,
 } from "lucide-react"
+import { useI18n } from "@/lib/i18n/client"
 
 interface RoomCanvas3DProps {
   roomNumber?: string
@@ -35,6 +36,7 @@ export function RoomCanvas3D({
   className = "",
   onBedSelect,
 }: RoomCanvas3DProps) {
+  const { t } = useI18n()
   const containerRef = useRef<HTMLDivElement>(null)
   const [isRotating, setIsRotating] = useState(false)
   const [activeBed, setActiveBed] = useState<1 | 2>(1)
@@ -479,20 +481,23 @@ export function RoomCanvas3D({
   return (
     <div className={`relative flex flex-col rounded-3xl border border-border bg-card overflow-hidden shadow-xl ${className}`}>
       {/* Top Header Bar */}
-      <div className="flex items-center justify-between border-b border-border bg-secondary/40 px-4 py-3 backdrop-blur-md">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/40 px-4 py-3 backdrop-blur-md">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground font-bold text-sm shadow-sm">
             {roomNumber}
           </div>
           <div className="flex flex-col">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold text-foreground">Chambre Type 4m × 4m</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold text-foreground">{t("Chambre Type 4m × 4m", "Typical 4 m × 4 m room")}</span>
               <span className="rounded-full bg-primary/10 text-primary px-2 py-0.5 text-[10px] font-semibold border border-primary/20">
-                Schéma UY1
+                {t("Schéma UY1", "UY1 plan")}
               </span>
             </div>
             <span className="text-[11px] text-muted-foreground">
-              Porte centrale sur couloir · {places} Armoire{places > 1 ? "s" : ""} · {places} Lit{places > 1 ? "s" : ""} · Douche 1.3m × 1.0m
+              {t(
+                `Porte centrale sur couloir · ${places} ${places > 1 ? "armoires" : "armoire"} · ${places} ${places > 1 ? "lits" : "lit"} · Douche 1,3 m × 1,0 m`,
+                `Central door to corridor · ${places} ${places > 1 ? "wardrobes" : "wardrobe"} · ${places} ${places > 1 ? "beds" : "bed"} · Shower 1.3 m × 1.0 m`,
+              )}
             </span>
           </div>
         </div>
@@ -501,6 +506,7 @@ export function RoomCanvas3D({
         <div className="flex items-center gap-1.5 bg-background/80 p-1 rounded-xl border border-border text-xs">
           <button
             onClick={() => setCameraView("top")}
+            aria-label={t("Vue Plan", "Top view")}
             className={`flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium transition-all ${
               cameraView === "top"
                 ? "bg-foreground text-background shadow-xs"
@@ -508,10 +514,11 @@ export function RoomCanvas3D({
             }`}
           >
             <Layers className="h-3 w-3" />
-            <span className="hidden sm:inline">Vue Plan</span>
+            <span className="hidden sm:inline">{t("Vue Plan", "Top view")}</span>
           </button>
           <button
             onClick={() => setCameraView("isometric")}
+            aria-label={t("Vue 3D", "3D view")}
             className={`flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium transition-all ${
               cameraView === "isometric"
                 ? "bg-foreground text-background shadow-xs"
@@ -519,10 +526,11 @@ export function RoomCanvas3D({
             }`}
           >
             <Eye className="h-3 w-3" />
-            <span className="hidden sm:inline">Vue 3D</span>
+            <span className="hidden sm:inline">{t("Vue 3D", "3D view")}</span>
           </button>
           <button
             onClick={() => setCameraView("entrance")}
+            aria-label={t("Entrée", "Entrance")}
             className={`flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium transition-all ${
               cameraView === "entrance"
                 ? "bg-foreground text-background shadow-xs"
@@ -530,7 +538,7 @@ export function RoomCanvas3D({
             }`}
           >
             <DoorClosed className="h-3 w-3" />
-            <span className="hidden sm:inline">Entrée</span>
+            <span className="hidden sm:inline">{t("Entrée", "Entrance")}</span>
           </button>
           <button
             onClick={() => setIsRotating(!isRotating)}
@@ -539,7 +547,7 @@ export function RoomCanvas3D({
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:text-foreground hover:bg-secondary"
             }`}
-            title="Rotation 360°"
+            title={t("Rotation 360°", "360° rotation")}
           >
             <RotateCw className={`h-3.5 w-3.5 ${isRotating ? "animate-spin" : ""}`} />
           </button>
@@ -562,17 +570,17 @@ export function RoomCanvas3D({
         >
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-500/20 text-blue-400 font-bold text-xs">
-              L1
+              {t("L1", "B1")}
             </div>
             <div className="flex flex-col">
-              <span className="text-xs font-semibold text-foreground">Lit 1 (Gauche)</span>
-              <span className="text-[10px] text-muted-foreground">Armoire 1 associée</span>
+              <span className="text-xs font-semibold text-foreground">{t("Lit 1 (Gauche)", "Bed 1 (left)")}</span>
+              <span className="text-[10px] text-muted-foreground">{t("Armoire 1 associée", "Assigned wardrobe 1")}</span>
             </div>
           </div>
           <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
             occupiedCount >= 1 ? "bg-blue-500/20 text-blue-400" : "bg-emerald-500/20 text-emerald-400"
           }`}>
-            {occupiedCount >= 1 ? "Occupé" : "Disponible"}
+            {occupiedCount >= 1 ? t("Occupé", "Occupied") : t("Disponible", "Available")}
           </span>
         </button>
 
@@ -583,12 +591,12 @@ export function RoomCanvas3D({
               <ShowerHead className="h-4 w-4" />
             </div>
             <div className="flex flex-col">
-              <span className="text-xs font-semibold text-foreground">Douche Intégrée</span>
-              <span className="text-[10px] text-muted-foreground">1.3m × 1.0m · Eau courante</span>
+              <span className="text-xs font-semibold text-foreground">{t("Douche Intégrée", "In-room shower")}</span>
+              <span className="text-[10px] text-muted-foreground">{t("1,3 m × 1,0 m · Eau courante", "1.3 m × 1.0 m · Running water")}</span>
             </div>
           </div>
           <span className="rounded-full bg-sky-500/20 text-sky-400 px-2 py-0.5 text-[10px] font-medium">
-            Privative
+            {t("Privative", "Private")}
           </span>
         </div>
 
@@ -604,17 +612,17 @@ export function RoomCanvas3D({
           >
             <div className="flex items-center gap-2.5">
               <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400 font-bold text-xs">
-                L2
+                {t("L2", "B2")}
               </div>
               <div className="flex flex-col">
-                <span className="text-xs font-semibold text-foreground">Lit 2 (Droite)</span>
-                <span className="text-[10px] text-muted-foreground">Armoire 2 associée</span>
+                <span className="text-xs font-semibold text-foreground">{t("Lit 2 (Droite)", "Bed 2 (right)")}</span>
+                <span className="text-[10px] text-muted-foreground">{t("Armoire 2 associée", "Assigned wardrobe 2")}</span>
               </div>
             </div>
             <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
               occupiedCount >= 2 ? "bg-emerald-500/20 text-emerald-400" : "bg-amber-500/20 text-amber-500"
             }`}>
-              {occupiedCount >= 2 ? "Occupé" : "Disponible"}
+              {occupiedCount >= 2 ? t("Occupé", "Occupied") : t("Disponible", "Available")}
             </span>
           </button>
         )}

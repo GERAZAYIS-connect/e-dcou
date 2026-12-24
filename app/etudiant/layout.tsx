@@ -17,5 +17,7 @@ export default function EtudiantLayout({ children }: { children: ReactNode }) {
     else if (user.role !== "ETUDIANT") router.replace("/dcou")
   }, [loaded, user, router, pathname])
 
+  if (!loaded || user?.role !== "ETUDIANT") return null
+
   return <div className="min-h-dvh pb-10 print:pb-0 lg:pb-0 lg:pl-64 print:pl-0">{children}</div>
 }

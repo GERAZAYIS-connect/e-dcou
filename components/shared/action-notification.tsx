@@ -1,6 +1,7 @@
 "use client"
 
 import { CheckCircle2, AlertCircle, Info, X } from "lucide-react"
+import { useI18n } from "@/lib/i18n/client"
 
 export interface ActionNotificationProps {
   type?: "success" | "error" | "info"
@@ -17,6 +18,7 @@ export function ActionNotification({
   onDismiss,
   className = "",
 }: ActionNotificationProps) {
+  const { t } = useI18n()
   const config = {
     success: {
       icon: CheckCircle2,
@@ -55,7 +57,7 @@ export function ActionNotification({
         <button
           onClick={onDismiss}
           className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground"
-          aria-label="Fermer"
+          aria-label={t("Fermer", "Dismiss")}
         >
           <X className="h-3.5 w-3.5" />
         </button>
