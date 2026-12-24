@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react"
 import { Upload, FileText, CheckCircle2, X, Loader2, Sparkles } from "lucide-react"
+import { extensionsDepuisAccept, fichierCorrespondAccept } from "./file-uploader-accept"
 
 export interface FileUploaderProps {
   id: string
@@ -37,11 +38,11 @@ export function FileUploader({
   const inputRef = useRef<HTMLInputElement>(null)
   const [erreur, setErreur] = useState("")
   const maxOctets = (parseFloat(maxSizeText) || 10) * 1024 * 1024
-  const extensions = accept.split(",").map((e) => e.trim().toLowerCase().replace("jpg", "jpe?g"))
+  const extensions = extensionsDepuisAccept(accept)
 
   const choisir = (file?: File | null) => {
     if (!file) return
-    if (!new RegExp(`\\.(${extensions.join("|")})$`, "i").test(file.name)) {
+    if (!fichierCorrespondAccept(file.name, accept)) {
       setErreur(`Format non accepté (${accept}).`)
     } else if (file.size > maxOctets) {
       setErreur(`Fichier trop volumineux (max ${maxSizeText}).`)
@@ -76,7 +77,7 @@ export function FileUploader({
         id={`file-${id}`}
         type="file"
         className="hidden"
-        accept={accept.split(",").map((e) => `.${e.trim().toLowerCase()}`).join(",")}
+        accept={extensions.map((e) => `.${e}`).join(",")}
         onChange={(e) => {
           choisir(e.target.files?.[0])
           e.target.value = ""
