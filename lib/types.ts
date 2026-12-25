@@ -1,11 +1,12 @@
 // Contrat de données partagé entre le client (stores) et le serveur (API).
 
-export type Role = "ETUDIANT" | "ADMIN" | "GESTIONNAIRE" | "COMPTABLE" | "COMMISSION" | "CONCIERGE"
+export type Role = "ETUDIANT" | "SUPERADMIN" | "ADMIN" | "GESTIONNAIRE" | "COMPTABLE" | "COMMISSION" | "CONCIERGE"
 
 export const STAFF_ROLES: Role[] = ["ADMIN", "GESTIONNAIRE", "COMPTABLE", "COMMISSION", "CONCIERGE"]
 
 export const roleLabels: Record<Role, string> = {
   ETUDIANT: "Étudiant",
+  SUPERADMIN: "Superadministrateur",
   ADMIN: "Administrateur",
   GESTIONNAIRE: "Gestionnaire dossiers",
   COMPTABLE: "Agent comptable",
@@ -33,7 +34,7 @@ export const ACCES: Record<Section, Role[]> = {
   notifications: ["ADMIN", "GESTIONNAIRE", "CONCIERGE"],
   activites: ["ADMIN", "GESTIONNAIRE", "CONCIERGE"],
   archives: ["ADMIN", "GESTIONNAIRE", "COMPTABLE", "COMMISSION"],
-  parametres: STAFF_ROLES,
+  parametres: [...STAFF_ROLES, "SUPERADMIN"],
   equipe: ["ADMIN"],
   historique: ["ADMIN", "GESTIONNAIRE", "COMMISSION", "COMPTABLE"],
   actualites: ["ADMIN", "GESTIONNAIRE", "CONCIERGE"],
@@ -75,6 +76,12 @@ export interface SessionUser {
   /** Le personnel en production doit terminer l'inscription TOTP avant d'accéder à l'espace DCOU. */
   enrolementMfaRequis?: boolean
   initiales: string
+}
+
+export function espaceCompte(user: Pick<SessionUser, "role" | "enrolementMfaRequis">) {
+  if (user.enrolementMfaRequis) return "/dcou/parametres"
+  if (user.role === "ETUDIANT") return "/etudiant"
+  return user.role === "SUPERADMIN" ? "/superadmin" : "/dcou"
 }
 
 // ── Dossiers ────────────────────────────────────────────────

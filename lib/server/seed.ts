@@ -260,6 +260,30 @@ export function initialiserProduction(d: Db) {
   )
 }
 
+/** Crée un compte dédié sans jamais modifier ni promouvoir un compte existant. */
+export function initialiserSuperadmin(d: Db) {
+  const email = process.env.DCOU_SUPERADMIN_EMAIL?.trim().toLowerCase()
+  const motDePasse = process.env.DCOU_SUPERADMIN_PASSWORD?.trim()
+  if (!email || !motDePasse) return
+  if (email.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || motDePasse.length < 16 || motDePasse.length > 200) {
+    console.warn("[dcou] Identifiants d’amorçage du superadministrateur invalides")
+    return
+  }
+  const compte = d.get<{ role: string }>("SELECT role FROM users WHERE email = ?", email)
+  if (compte) {
+    if (compte.role !== "SUPERADMIN") console.warn("[dcou] Utilisez une adresse dédiée pour le superadministrateur")
+    return
+  }
+  d.tx(() => {
+    const creation = d.run(
+      "INSERT INTO users (role, nom, prenom, email, password_hash) VALUES ('SUPERADMIN', 'DCOU', 'Superadministration', ?, ?) ON CONFLICT(email) DO NOTHING",
+      email, hashPassword(motDePasse),
+    )
+    if (Number(creation.changes))
+      d.run("INSERT INTO audit_log (acteur, action, detail) VALUES ('Système', 'Superadministrateur créé', ?)", email)
+  })
+}
+
 export function seed(d: Db) {
   const Y = anneeCampagne()
   const hash = hashPassword(motDePasseDemo())

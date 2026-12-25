@@ -9,9 +9,12 @@ import {
 import { CampusCanvas3DLazy } from "@/components/three/campus-canvas-lazy"
 import { LanguageSwitch } from "@/components/shared/language-switch"
 import { getI18n } from "@/lib/i18n/server"
+import { urlMediaAccueil } from "@/lib/medias-accueil"
 import { db } from "@/lib/server/db"
 import { campagneEstOuverte, dateDuJour, getParametres, listBatiments } from "@/lib/server/domain"
 import { SESSION_COOKIE, sessionDepuisJeton } from "@/lib/server/http"
+import { listerMediasAccueil } from "@/lib/server/medias-accueil"
+import { espaceCompte } from "@/lib/types"
 
 // Les dates, les loyers et les places libres sont lus en base à chaque visite.
 export const dynamic = "force-dynamic"
@@ -45,16 +48,16 @@ export default async function Home() {
   ]
   const d = db()
   const { user } = sessionDepuisJeton(d, (await cookies()).get(SESSION_COOKIE)?.value)
-  const espace = user?.role === "ETUDIANT" ? "/etudiant"
-    : user?.enrolementMfaRequis ? "/dcou/parametres"
-      : user ? "/dcou" : "/connexion"
+  const espace = user ? espaceCompte(user) : "/connexion"
   const libelleEspace = user ? t("Mon espace", "My portal") : t("Se connecter", "Sign in")
   const { campagne, tarifs, options } = getParametres(d)
   const batiments = listBatiments(d)
   const cites = [...new Set(batiments.map((b) => b.cite))].map((nom) => ({ nom, batiments: batiments.filter((b) => b.cite === nom) }))
   const libres = batiments.reduce((s, b) => s + Math.max(0, b.total - b.occupe), 0)
-  // Une photo des cités déposée dans public/hero.jpg remplace la trame de façade du bandeau.
-  const photo = fs.existsSync(path.join(process.cwd(), "public", "hero.jpg"))
+  const photosDesCites = new Map(listerMediasAccueil(d).map((media) => [media.cite, media]))
+  const bandeau = photosDesCites.get(null)
+  const photoLocale = bandeau ? undefined : ["hero.webp", "hero.jpg"].find((fichier) => fs.existsSync(path.join(process.cwd(), "public", fichier)))
+  const photo = bandeau ? urlMediaAccueil(bandeau.id) : photoLocale ? `/${photoLocale}` : null
   const actualites = d.all("SELECT titre, resume, categorie, date_publication FROM actualites WHERE publie = 1 ORDER BY date_publication DESC, id DESC LIMIT 3")
 
   const aujourdhui = dateDuJour()
@@ -162,10 +165,12 @@ export default async function Home() {
         {/* Bandeau : bloc arrondi, titre centré, barre de repères */}
         <section
           className="facade relative mx-3 overflow-hidden rounded-[28px] px-5 pb-16 pt-20 text-white sm:mx-5 lg:mx-10 lg:rounded-[40px] lg:pb-24 lg:pt-28"
-          style={photo ? { backgroundImage: "linear-gradient(rgb(0 0 0 / 0.55), rgb(0 0 0 / 0.55)), url(/hero.jpg)", backgroundSize: "cover", backgroundPosition: "center" } : undefined}
+          style={photo ? { backgroundImage: `linear-gradient(rgb(0 0 0 / 0.6), rgb(0 0 0 / 0.6)), url(${photo})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
         >
-          <span aria-hidden="true" className="absolute -left-10 -top-10 h-32 w-32 rounded-full bg-brand lg:h-44 lg:w-44" />
-          <span aria-hidden="true" className="absolute -bottom-12 -right-8 h-28 w-28 rotate-12 rounded-[2rem] bg-brand lg:h-40 lg:w-40" />
+          {!photo && <>
+            <span aria-hidden="true" className="absolute -left-10 -top-10 h-32 w-32 rounded-full bg-brand lg:h-44 lg:w-44" />
+            <span aria-hidden="true" className="absolute -bottom-12 -right-8 h-28 w-28 rotate-12 rounded-[2rem] bg-brand lg:h-40 lg:w-40" />
+          </>}
           <div className="relative mx-auto max-w-5xl text-center">
             <h1 className="text-[2.9rem] leading-[1.02] sm:text-7xl lg:text-[6.5rem]">
               <Etoile className="mr-3 align-baseline" />
@@ -273,16 +278,22 @@ export default async function Home() {
           <div className="mt-10 grid gap-6 lg:grid-cols-2">
             {cites.map((cite) => {
               const reste = cite.batiments.reduce((s, b) => s + Math.max(0, b.total - b.occupe), 0)
+              const media = photosDesCites.get(cite.nom)
               return (
                 <article key={cite.nom} className="facade flex flex-col overflow-hidden rounded-[30px] p-3 text-white">
-                  <div className="flex items-start justify-between gap-4 px-5 pb-16 pt-6 lg:px-7">
-                    <div>
+                  <div className="relative flex items-start justify-between gap-4 overflow-hidden rounded-[22px] px-5 pb-16 pt-6 lg:px-7">
+                    {media && <>
+                      {/* WebP servi à sa taille optimisée ; les cartes hors écran sont chargées à la demande. */}
+                      <img src={urlMediaAccueil(media.id)} alt="" width={media.largeur} height={media.hauteur} loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
+                      <span aria-hidden="true" className="absolute inset-0 bg-black/60" />
+                    </>}
+                    <div className="relative">
                       <span className="rounded-full bg-brand px-3 py-1 text-xs font-semibold">
                         {reste ? t("Places disponibles", "Places available") : t("Complet", "Full")}
                       </span>
                       <h3 className="mt-4 font-heading text-4xl font-medium">{cite.nom}</h3>
                     </div>
-                    <p className="text-right">
+                    <p className="relative text-right">
                       <span className="font-heading text-5xl font-medium">{reste}</span>
                       <span className="block text-sm text-white/70">{t("lits libres", "available beds")}</span>
                     </p>

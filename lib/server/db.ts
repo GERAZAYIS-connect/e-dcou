@@ -2,9 +2,10 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import type { SQLInputValue } from "node:sqlite"
-import { creerConcierges, creerMembresCommission, initialiserProduction, seed } from "./seed"
+import { creerConcierges, creerMembresCommission, initialiserProduction, initialiserSuperadmin, seed } from "./seed"
 import { signerRecu, type RecuSignable } from "./signature"
 import { ELEMENTS_ETAT_DES_LIEUX, ETABLISSEMENTS_UY1 } from "../types"
+import { MAX_IMAGE_PUBLIEE } from "../medias-accueil"
 
 // `node:sqlite` est intégré à Node ≥ 22.5 : aucune dépendance native à compiler.
 // On passe par getBuiltinModule pour que le bundler ne tente pas de le résoudre.
@@ -516,7 +517,7 @@ const g = globalThis as unknown as {
   __dcouPilote?: "sqlite" | "libsql"
   __dcouDistante?: boolean
 }
-const SCHEMA_VERSION = 15
+const SCHEMA_VERSION = 16
 
 /** Informations non sensibles sur le stockage, utiles au diagnostic de déploiement. */
 export function infoBase() {
@@ -663,6 +664,18 @@ function migrate(d: Db) {
     if (!d.all<{ name: string }>(`PRAGMA table_info(${table})`).some((c) => c.name === colonne))
       d.exec(`ALTER TABLE ${table} ADD COLUMN ${colonne} ${definition}`)
   }
+
+  d.exec(`
+    CREATE TABLE IF NOT EXISTS medias_accueil (
+      id TEXT PRIMARY KEY,
+      cite TEXT UNIQUE REFERENCES cites(nom) ON UPDATE CASCADE ON DELETE CASCADE,
+      image BLOB NOT NULL CHECK (length(image) <= ${MAX_IMAGE_PUBLIEE}),
+      largeur INTEGER NOT NULL,
+      hauteur INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS medias_accueil_bandeau ON medias_accueil ((1)) WHERE cite IS NULL;
+  `)
+  initialiserSuperadmin(d)
 }
 
 /**

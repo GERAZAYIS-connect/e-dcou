@@ -1,6 +1,5 @@
 "use client"
 
-import { useEffect } from "react"
 import { api, createResource, invalidateAll, mutate } from "./api"
 import type {
   ActivitesData,
@@ -34,13 +33,6 @@ type ModificationsProfil = { nom?: string; prenom?: string; telephone?: string }
 
 export function useSession() {
   const { data, loaded } = session.use()
-  const enrolementMfaRequis = data.user?.enrolementMfaRequis
-  useEffect(() => {
-    if (!enrolementMfaRequis) return
-    const chemin = window.location.pathname
-    if ((chemin === "/dcou" || chemin.startsWith("/dcou/")) && chemin.replace(/\/$/, "") !== "/dcou/parametres")
-      window.location.replace("/dcou/parametres")
-  }, [enrolementMfaRequis])
   return {
     user: data.user,
     loaded,

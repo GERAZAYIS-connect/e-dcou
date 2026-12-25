@@ -3,6 +3,7 @@
 import { useEffect, type ReactNode } from "react"
 import { usePathname, useRouter } from "next/navigation"
 import { useSession } from "@/lib/client/stores"
+import { espaceCompte } from "@/lib/types"
 
 // L'espace étudiant est réservé aux comptes étudiants ; le padding bas dégage la barre d'onglets fixe,
 // tandis que le padding gauche réserve la barre latérale desktop (annulé à l'impression).
@@ -14,7 +15,7 @@ export default function EtudiantLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!loaded) return
     if (!user) window.location.href = `/connexion?next=${encodeURIComponent(pathname)}`
-    else if (user.role !== "ETUDIANT") router.replace("/dcou")
+    else if (user.role !== "ETUDIANT") router.replace(espaceCompte(user))
   }, [loaded, user, router, pathname])
 
   if (!loaded || user?.role !== "ETUDIANT") return null

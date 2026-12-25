@@ -44,7 +44,7 @@ export function initiales(prenom: string, nom: string): string {
 }
 
 export function mfaObligatoire(role: Role): boolean {
-  return process.env.NODE_ENV === "production" && STAFF_ROLES.includes(role)
+  return role === "SUPERADMIN" || (process.env.NODE_ENV === "production" && STAFF_ROLES.includes(role))
 }
 
 export function exigerSessionComplete(user: SessionUser, method: string, path: string) {
@@ -238,9 +238,8 @@ export async function handle(req: Request, segments: string[]): Promise<Response
     if (match.access !== "public") {
       if (!user) fail(401, "Veuillez vous connecter.")
       exigerSessionComplete(user, req.method, path)
-      const allowed =
-        match.access === "auth" ||
-        (match.access === "staff" ? STAFF_ROLES.includes(user.role) : match.access.includes(user.role))
+      const allowed = match.access === "auth" ? user.role !== "SUPERADMIN" || path.startsWith("/auth/")
+        : match.access === "staff" ? STAFF_ROLES.includes(user.role) : match.access.includes(user.role)
       if (!allowed) fail(403, "Votre rôle ne permet pas cette action.")
     }
 

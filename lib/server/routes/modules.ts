@@ -838,7 +838,7 @@ route("PUT", "/parametres", ["ADMIN"], (c) => {
 
 route("GET", "/equipe", ["ADMIN"], (c) =>
   c.db
-    .all("SELECT * FROM users WHERE role <> 'ETUDIANT' ORDER BY actif DESC, role, nom")
+    .all("SELECT * FROM users WHERE role NOT IN ('ETUDIANT', 'SUPERADMIN') ORDER BY actif DESC, role, nom")
     .map((u): EquipeMembre => ({
       id: u.id, nom: `${u.prenom} ${u.nom}`.trim(), role: u.role, email: u.email, initiales: initiales(u.prenom, u.nom),
       actif: !!u.actif, batiment: u.batiment ?? undefined,
@@ -884,7 +884,7 @@ route("POST", "/equipe", ["ADMIN"], (c) => {
 route("PATCH", "/equipe/:id", ["ADMIN"], (c) => {
   const id = Number(c.params.id)
   if (id === c.user.id) fail(409, "Vous ne pouvez pas modifier votre propre accès.")
-  const u = c.db.get("SELECT * FROM users WHERE id = ? AND role <> 'ETUDIANT'", id)
+  const u = c.db.get("SELECT * FROM users WHERE id = ? AND role NOT IN ('ETUDIANT', 'SUPERADMIN')", id)
   if (!u) fail(404, "Membre introuvable.")
   c.db.tx(() => {
     const role = c.body.role !== undefined ? oneOf(c.body.role, STAFF_ROLES, "Rôle") : u.role

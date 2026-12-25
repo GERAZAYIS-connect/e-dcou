@@ -7,6 +7,7 @@ export function lireLangue(value: string | undefined): Locale {
 
 const libelles: Record<string, string> = {
   ADMIN: "Administrator",
+  SUPERADMIN: "Platform administrator",
   GESTIONNAIRE: "Housing officer",
   COMPTABLE: "Accountant",
   COMMISSION: "Committee member",

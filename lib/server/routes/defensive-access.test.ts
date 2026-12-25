@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
+import sharp from "sharp"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import type { Role } from "../../types"
 import type { Db } from "../db"
@@ -18,6 +19,8 @@ beforeAll(async () => {
   vi.stubEnv("DCOU_DB_DRIVER", "")
   vi.stubEnv("DCOU_ADMIN_EMAIL", "")
   vi.stubEnv("DCOU_ADMIN_PASSWORD", "")
+  vi.stubEnv("DCOU_SUPERADMIN_EMAIL", "")
+  vi.stubEnv("DCOU_SUPERADMIN_PASSWORD", "")
   const mod = await import("../http")
   handle = mod.handle
   createSession = mod.createSession
@@ -26,6 +29,7 @@ beforeAll(async () => {
   await import("./p2")
   await import("./modules")
   await import("./pilotage")
+  await import("./superadmin")
 })
 
 afterAll(() => {
@@ -227,5 +231,123 @@ describe("périmètres des services administratifs", () => {
     expect(db.get("SELECT id FROM files WHERE id = 'fichier-conservé'")).toBeTruthy()
     expect(db.get("SELECT id FROM pieces WHERE dossier = 'ancien-refuse'")).toBeTruthy()
     expect((await call(admin, "POST", "/pilotage/anonymiser", { confirmation: "ANONYMISER" })).data.pseudonymises).toBe(0)
+  })
+})
+
+describe("superadministration et photos publiques", () => {
+  const adresse = "supervision@example.test"
+  const motDePasse = "Mot de passe de test dédié"
+  const origin = "http://localhost"
+  const requete = (route: string, method: string, cookie = "", body?: unknown, source = origin) => {
+    const url = new URL(route, origin)
+    const headers: Record<string, string> = { cookie, origin: source }
+    if (body && !(body instanceof FormData)) headers["content-type"] = "application/json"
+    return handle(new Request(url, {
+      method, headers, body: body instanceof FormData ? body : body === undefined ? undefined : JSON.stringify(body),
+    }), url.pathname.slice(1).split("/"))
+  }
+
+  beforeAll(async () => {
+    vi.stubEnv("DCOU_SUPERADMIN_EMAIL", adresse)
+    vi.stubEnv("DCOU_SUPERADMIN_PASSWORD", motDePasse)
+    const { initialiserSuperadmin } = await import("../seed")
+    initialiserSuperadmin(db)
+  })
+
+  it("préserve les comptes existants et impose le TOTP avant toute publication", async () => {
+    const { initialiserSuperadmin } = await import("../seed")
+    vi.stubEnv("DCOU_SUPERADMIN_PASSWORD", motDePasse)
+    vi.stubEnv("DCOU_SUPERADMIN_EMAIL", "d.abena@dcou.uy1.cm")
+    const compteAvant = db.get("SELECT role, password_hash FROM users WHERE email = ?", "d.abena@dcou.uy1.cm")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try { initialiserSuperadmin(db) } finally { warn.mockRestore() }
+    expect(db.get("SELECT role, password_hash FROM users WHERE email = ?", "d.abena@dcou.uy1.cm")).toEqual(compteAvant)
+    vi.stubEnv("DCOU_SUPERADMIN_EMAIL", adresse)
+    initialiserSuperadmin(db)
+    initialiserSuperadmin(db)
+    expect(db.get("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'Superadministrateur créé'")).toMatchObject({ n: 1 })
+
+    expect((await requete("/superadmin", "GET")).status).toBe(401)
+    expect((await call(compte("ETUDIANT"), "GET", "/superadmin")).status).toBe(403)
+    expect((await call(compte("ADMIN"), "PUT", "/superadmin/medias")).status).toBe(403)
+    expect((await call(compte("ADMIN"), "DELETE", "/superadmin/medias")).status).toBe(403)
+    const equipe = await call(compte("ADMIN"), "GET", "/equipe")
+    expect(equipe.status).toBe(200)
+    expect(JSON.stringify(equipe.data)).not.toContain(adresse)
+    expect((await call(compte("ADMIN"), "PATCH", `/equipe/${compte("SUPERADMIN")}`, { actif: false })).status).toBe(404)
+
+    const connexion = await requete("/auth/login", "POST", "", { identifiant: adresse, motDePasse })
+    expect(await connexion.json()).toMatchObject({ user: { role: "SUPERADMIN", enrolementMfaRequis: true } })
+    const session = connexion.headers.get("set-cookie")!.split(";")[0]
+    expect((await requete("/superadmin", "GET", session)).status).toBe(403)
+    const setup = await requete("/auth/2fa/setup", "POST", session, { motDePasseActuel: motDePasse })
+    const { secret } = await setup.json()
+    const actif = await requete("/auth/2fa/activer", "POST", session, { code: codeTotp(secret) })
+    expect(actif.status).toBe(200)
+    const sessionComplete = actif.headers.get("set-cookie")!.split(";")[0]
+    const vue = await requete("/superadmin", "GET", sessionComplete)
+    expect(vue.status).toBe(200)
+    expect(vue.headers.get("cache-control")).toBe("private, no-store")
+    expect(await vue.json()).toMatchObject({ chiffres: { etudiants: expect.any(Number), dossiers: expect.any(Number) }, medias: [], journal: [] })
+    for (const route of ["/dossiers", "/files/fichier-conservé", "/parametres"]) {
+      expect((await requete(route, "GET", sessionComplete)).status).toBe(403)
+    }
+    expect((await requete("/auth/2fa/desactiver", "POST", sessionComplete, {})).status).toBe(403)
+    expect((await requete("/superadmin", "GET", `dcou_session=${createSession(db, compte("SUPERADMIN"))}`)).status).toBe(401)
+  })
+
+  it("publie un WebP optimisé, conserve l’emplacement au renommage et révoque les anciennes URL", async () => {
+    db.run("UPDATE users SET totp_actif = 1 WHERE id = ?", compte("SUPERADMIN"))
+    const session = `dcou_session=${createSession(db, compte("SUPERADMIN"), "totp")}`
+    const image = await sharp({ create: { width: 1800, height: 900, channels: 3, background: "blue" } })
+      .jpeg().withMetadata({ orientation: 1 }).toBuffer()
+    const formulaire = (cite: string, bytes: Uint8Array = image) => {
+      const body = new FormData()
+      body.set("cite", cite)
+      body.set("file", new File([new Uint8Array(bytes)], "photo.jpg", { type: "image/jpeg" }))
+      return body
+    }
+    const publier = (cite: string) => requete("/superadmin/medias", "PUT", session, formulaire(cite))
+    const lire = (id: string) => requete(`/medias-accueil/${id}`, "GET")
+    expect((await requete("/superadmin/medias", "PUT", session, formulaire(""), "https://autre.example")).status).toBe(403)
+    expect((await publier("Cité inconnue")).status).toBe(404)
+    const invalide = await requete("/superadmin/medias", "PUT", session, formulaire("", new TextEncoder().encode("<svg></svg>")))
+    expect(invalide.status).toBe(400)
+    expect((await requete("/superadmin/medias", "PUT", session, formulaire("", new Uint8Array(4 * 1024 * 1024)))).status).toBe(413)
+    const prive = "847364db-e8f8-45e0-8acd-ad8840958eb6"
+    db.run("INSERT INTO files (id, nom, mime, taille, chemin, owner_id) VALUES (?, 'photo.jpg', 'image/jpeg', 1, 'absent.jpg', ?)", prive, compte("ETUDIANT"))
+    expect((await lire(prive)).status).toBe(404)
+
+    const premier = await publier("")
+    expect(premier.status).toBe(200)
+    const { medias: [bandeau] } = await premier.json()
+    expect(bandeau).toMatchObject({ cite: null, largeur: 1600, hauteur: 800 })
+    expect(bandeau.image).toBeUndefined()
+    const publicImage = await lire(bandeau.id)
+    expect(publicImage.headers.get("content-type")).toBe("image/webp")
+    const resultat = await sharp(Buffer.from(await publicImage.arrayBuffer())).metadata()
+    expect(resultat).toMatchObject({ format: "webp", width: 1600, height: 800 })
+    expect(resultat.exif).toBeUndefined()
+    const { medias: [nouvellePhoto] } = await (await publier("")).json()
+    expect(nouvellePhoto.id).not.toBe(bandeau.id)
+    expect((await lire(bandeau.id)).status).toBe(404)
+    expect((await requete("/superadmin/medias", "DELETE", session, { cite: "", id: bandeau.id })).status).toBe(409)
+    expect((await lire(nouvellePhoto.id)).status).toBe(200)
+
+    const cite = "Cité de test média"
+    await call(compte("ADMIN"), "POST", "/cites", { nom: cite })
+    const { medias } = await (await publier(cite)).json()
+    const photoCite = medias.find((media: { cite: string }) => media.cite === cite)
+    expect(photoCite).toMatchObject({ largeur: 800, hauteur: 400 })
+    const nouveau = "Cité de test renommée"
+    expect((await call(compte("ADMIN"), "PATCH", "/cites", { ancien: cite, nouveau })).status).toBe(200)
+    expect(db.get("SELECT cite FROM medias_accueil WHERE id = ?", photoCite.id)).toMatchObject({ cite: nouveau })
+    expect((await call(compte("ADMIN"), "DELETE", `/cites/${encodeURIComponent(nouveau)}`)).status).toBe(200)
+    expect((await lire(photoCite.id)).status).toBe(404)
+
+    const retrait = await requete("/superadmin/medias", "DELETE", session, { cite: "", id: nouvellePhoto.id })
+    expect(retrait.status).toBe(200)
+    expect(await retrait.json()).toMatchObject({ medias: [], journal: [{ publication: 0 }, { publication: 1 }, { publication: 1 }, { publication: 1 }] })
+    expect((await lire(nouvellePhoto.id)).status).toBe(404)
   })
 })

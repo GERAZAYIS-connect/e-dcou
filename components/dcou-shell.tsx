@@ -109,7 +109,7 @@ export function DcouShell({
   const pathname = usePathname()
   const router = useRouter()
   const { t, s } = useI18n()
-  const { user, loaded, logout } = useSession()
+  const { user, logout } = useSession()
   const [recherche, setRecherche] = useState("")
   const [menuOuvert, setMenuOuvert] = useState(false)
 
@@ -123,14 +123,27 @@ export function DcouShell({
   const navLabel = t("Navigation DCOU", "DCOU navigation")
   const searchLabel = t("Rechercher un dossier", "Search for an application")
 
-  // L'espace DCOU est réservé au personnel, et chaque rubrique aux rôles qu'elle concerne.
+  // Le layout contrôle la session ; le shell contrôle l’accès à la rubrique.
   useEffect(() => {
-    if (!loaded) return
-    // Cookie présent mais session expirée : retour à la connexion.
-    if (!user) window.location.href = `/connexion?next=${encodeURIComponent(pathname)}`
-    else if (user.role === "ETUDIANT") router.replace("/etudiant")
-    else if (!autorise) router.replace("/dcou")
-  }, [loaded, user, autorise, router, pathname])
+    if (user && !user.enrolementMfaRequis && !autorise) router.replace("/dcou")
+  }, [user, autorise, router])
+
+  if (!user || user.role === "ETUDIANT") return null
+
+  if (user.enrolementMfaRequis) {
+    return (
+      <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col gap-5 px-4 py-8 sm:px-6 sm:py-12">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <LanguageSwitch />
+          <button type="button" onClick={logout} className="text-sm font-medium text-muted-foreground hover:underline">
+            {t("Se déconnecter", "Sign out")}
+          </button>
+        </div>
+        <h1 className="font-heading text-3xl font-medium">{t("Activez la double authentification", "Set up two-factor authentication")}</h1>
+        {children}
+      </main>
+    )
+  }
 
   const sections = navSections
     .map((s) => ({
@@ -143,8 +156,6 @@ export function DcouShell({
   const navItems = sections.flatMap((s) => s.items)
 
   const isActive = (href: string) => (href === "/dcou" ? pathname === href : pathname.startsWith(href))
-
-  if (!loaded || !user || user.role === "ETUDIANT") return null
 
   return (
     <div className="min-h-dvh bg-background">

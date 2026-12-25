@@ -14,6 +14,7 @@ const nextConfig = {
   },
   serverExternalPackages: ["libsql", "sharp", "tesseract.js", "@tesseract.js-data/fra"],
   outputFileTracingIncludes: {
+    "/": ["./public/hero.{webp,jpg}"],
     "/api/**": [
       // Sharp charge les bibliothèques libvips à l’exécution.
       "./node_modules/@img/sharp-*/lib/**",

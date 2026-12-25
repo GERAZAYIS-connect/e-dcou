@@ -9,7 +9,7 @@ import { login, register } from "@/lib/client/stores"
 import { ActionNotification } from "@/components/shared/action-notification"
 import { LanguageSwitch } from "@/components/shared/language-switch"
 import { useI18n } from "@/lib/i18n/client"
-import type { SessionUser } from "@/lib/types"
+import { espaceCompte, type SessionUser } from "@/lib/types"
 
 const comptesDemo = [
   { label: "Étudiante", en: "Student", identifiant: "21A0457UY1", icon: GraduationCap },
@@ -24,11 +24,11 @@ const inputClass =
   "w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none transition-colors focus:border-primary"
 
 function destination(user: SessionUser) {
-  if (user.enrolementMfaRequis) return "/dcou/parametres"
+  const home = espaceCompte(user)
+  if (user.enrolementMfaRequis) return home
   const next = new URLSearchParams(window.location.search).get("next")
-  const home = user.role === "ETUDIANT" ? "/etudiant" : "/dcou"
   // On ne suit `next` que s'il reste dans l'espace autorisé pour ce rôle.
-  return next && next.startsWith(home) ? next : home
+  return next && (next === home || next.startsWith(`${home}/`)) ? next : home
 }
 
 export default function ConnexionPage() {

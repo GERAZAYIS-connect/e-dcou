@@ -6,6 +6,7 @@ import "@/lib/server/routes/historique"
 import "@/lib/server/routes/actualites"
 import "@/lib/server/routes/pilotage"
 import "@/lib/server/routes/p2"
+import "@/lib/server/routes/superadmin"
 import { handle } from "@/lib/server/http"
 
 export const runtime = "nodejs"

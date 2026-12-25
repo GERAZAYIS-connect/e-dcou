@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import Link from "next/link"
 import { DcouShell } from "@/components/dcou-shell"
 import { useAudit, useChambres, useParametres, useSession, activer2fa, configurer2fa, desactiver2fa } from "@/lib/client/stores"
 import { errorMessage } from "@/lib/client/api"
@@ -11,7 +12,7 @@ import { AvatarInitials } from "@/components/shared/avatar-initials"
 import { QrCode } from "@/components/shared/qr-code"
 import { Field, inputClass, PrimaryButton, Toggle } from "@/components/shared/form"
 import { Mail, LogOut, Plus, ScrollText, ShieldCheck } from "lucide-react"
-import { roleLabels, type Parametres } from "@/lib/types"
+import { espaceCompte, roleLabels, type Parametres } from "@/lib/types"
 
 const optionsLibelles = [
   { cle: "paiementMomo", titre: ["Paiement Mobile Money", "Mobile Money payments"], description: ["Simulation de développement. En production, un connecteur opérateur est nécessaire.", "Development simulation. A provider integration is required in production."] },
@@ -42,9 +43,10 @@ function ChampTotp({ label, value, onChange }: { label: string; value: string; o
 export default function ParametresPage() {
   const { t, s, intl } = useI18n()
   const { user, logout, updateProfil } = useSession()
+  const activationRequise = user?.enrolementMfaRequis === true
   // La configuration et le journal d'audit ne concernent que l'administrateur.
-  const admin = user?.role === "ADMIN" && !user.enrolementMfaRequis
-  const mfaObligatoire = !!user && user.role !== "ETUDIANT" && process.env.NODE_ENV === "production"
+  const admin = user?.role === "ADMIN" && !activationRequise
+  const mfaObligatoire = user?.role === "SUPERADMIN" || (!!user && user.role !== "ETUDIANT" && process.env.NODE_ENV === "production")
   const { parametres, enregistrer } = useParametres(admin)
   const { cites, batiments, creerBatiment, modifierBatiment, supprimerBatiment, renommerCite, creerCite, supprimerCite } = useChambres(admin)
   const [onglet, setOnglet] = useState<"general" | "residences" | "audit">("general")
@@ -106,8 +108,13 @@ export default function ParametresPage() {
       {retour && (!profil || retour.type !== "error") && (
         <ActionNotification type={retour.type} message={retour.message} detail={retour.detail} onDismiss={() => setRetour(null)} />
       )}
+      {user?.role === "SUPERADMIN" && !activationRequise && (
+        <Link href="/superadmin" className="mb-5 inline-block text-sm font-medium underline">
+          {t("Retour à la superadministration", "Back to platform administration")}
+        </Link>
+      )}
 
-      <div className="mb-6 flex w-fit flex-wrap gap-1 rounded-full bg-secondary p-1">
+      {!activationRequise && <div className="mb-6 flex w-fit flex-wrap gap-1 rounded-full bg-secondary p-1">
         {([["general", t("Général", "General")], ...(admin ? [["residences", t("Cités & bâtiments", "Residences & buildings")], ["audit", "Audit"]] : [])] as const).map(([cle, label]) => (
           <button
             key={cle}
@@ -117,12 +124,12 @@ export default function ParametresPage() {
             {label}
           </button>
         ))}
-      </div>
+      </div>}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <div className={activationRequise ? undefined : "grid grid-cols-1 gap-6 lg:grid-cols-3"}>
         <div className="flex flex-col gap-6 lg:col-span-2">
           {/* Profil */}
-          <section hidden={onglet !== "general"} className="rounded-3xl border border-border bg-card p-5">
+          <section hidden={activationRequise || onglet !== "general"} className="rounded-3xl border border-border bg-card p-5">
             <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">{t("Profil", "Profile")}</h3>
             {user && (
               <div className="mt-4 flex items-center gap-4">
@@ -165,8 +172,8 @@ export default function ParametresPage() {
                 <div>
                   <h3 className="text-sm font-semibold">{t("Double authentification", "Two-factor authentication")}</h3>
                   <p className="text-xs text-muted-foreground">
-                    {user?.enrolementMfaRequis
-                      ? t("Configurez votre application pour accéder à l’espace DCOU.", "Set up your authenticator app to access DCOU.")
+                    {activationRequise
+                      ? t("Confirmez votre mot de passe, puis saisissez le code de votre application pour ouvrir le tableau de bord.", "Confirm your password, then enter the code from your authenticator app to open the dashboard.")
                       : user?.deuxFacteurs ? t("Activée par application d’authentification.", "Enabled with an authenticator app.") : t("Ajoutez un code de vérification à votre connexion.", "Add a verification code to your sign-in.")}
                   </p>
                 </div>
@@ -238,7 +245,11 @@ export default function ParametresPage() {
                   onSubmit={(e) => {
                     e.preventDefault()
                     void agirSecurite(async () => {
-                      await activer2fa(code2fa)
+                      const { user: compteActif } = await activer2fa(code2fa)
+                      if (activationRequise) {
+                        window.location.replace(espaceCompte(compteActif))
+                        return
+                      }
                       fermer2fa()
                     }, user?.deuxFacteurs ? t("Application d’authentification remplacée.", "Authenticator app replaced.") : t("Double authentification activée.", "Two-factor authentication enabled."))
                   }}
@@ -531,7 +542,7 @@ export default function ParametresPage() {
 
         </div>
 
-        <div className="flex flex-col gap-6">
+        {!activationRequise && <div className="flex flex-col gap-6">
           {/* Journal d'audit */}
           <section hidden={!admin || onglet !== "audit"} className="rounded-3xl border border-border bg-card p-5">
             <h3 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
@@ -563,7 +574,7 @@ export default function ParametresPage() {
               {t("Se déconnecter", "Sign out")}
             </button>
           </section>
-        </div>
+        </div>}
       </div>
 
       {/* Édition du profil */}

@@ -25,6 +25,42 @@ test("connexion administrateur et tableau de bord", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Tableau de bord DCOU", level: 1 })).toBeVisible()
 })
 
+test("activation obligatoire : menu masqué puis retour au tableau de bord", async ({ page }) => {
+  let activationRequise = true
+  await page.route("**/api/auth/me", async (route) => {
+    const response = await route.fetch()
+    const { user } = await response.json()
+    await route.fulfill({ response, json: { user: user && { ...user, enrolementMfaRequis: activationRequise, deuxFacteurs: !activationRequise } } })
+  })
+  const secretTest = "JBSWY3DPEHPK3PXP"
+  await page.route("**/api/auth/2fa/setup", (route) => route.fulfill({
+    json: { secret: secretTest, otpauthUrl: `otpauth://totp/DCOU:e2e?secret=${secretTest}&issuer=DCOU` },
+  }))
+  await page.route("**/api/auth/2fa/activer", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ code: "123456" })
+    activationRequise = false
+    const compte = await page.request.get("/api/auth/me")
+    const { user } = await compte.json()
+    await route.fulfill({ json: { ok: true, user: { ...user, deuxFacteurs: true } } })
+  })
+
+  await connecter(page, "d.abena@dcou.uy1.cm")
+  await expect(page).toHaveURL(/\/dcou\/parametres$/, { timeout: 20_000 })
+  await page.goto("/dcou/paiements")
+  await expect(page).toHaveURL(/\/dcou\/parametres$/, { timeout: 20_000 })
+  await expect(page.getByRole("heading", { name: "Activez la double authentification" })).toBeVisible()
+  await expect(page.getByRole("navigation", { name: "Navigation DCOU" })).toHaveCount(0)
+  await page.getByRole("button", { name: "Configurer", exact: true }).click()
+  await page.getByLabel("Mot de passe actuel").fill("dcou2025")
+  await page.getByRole("button", { name: "Continuer", exact: true }).click()
+  await page.getByLabel("Code de la nouvelle application").fill("123456")
+  await page.getByRole("button", { name: "Activer", exact: true }).click()
+  await expect(page).toHaveURL(/\/dcou$/, { timeout: 20_000 })
+  await expect(page.getByRole("heading", { name: "Tableau de bord DCOU", level: 1 })).toBeVisible()
+  await page.getByRole("link", { name: "Paiements", exact: true }).first().click()
+  await expect(page).toHaveURL(/\/dcou\/paiements$/)
+})
+
 test("l’accueil affiche Mon espace uniquement avec une session active", async ({ page, context, baseURL }) => {
   await page.setViewportSize({ width: 320, height: 800 })
   const entete = page.getByRole("banner")
